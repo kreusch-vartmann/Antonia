@@ -105,6 +105,12 @@ test('teacher sorts the set overview and uses an own heading', async ({ page }, 
 	await page.goto('/login');
 	await teacherLogin(page);
 	await page.goto('/lehrkraft/sets');
+	// only the headings are shown until one is opened
+	await expect(page.getByRole('link', { name: setName })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Alle aufklappen' }).click();
+	await expect(page.getByRole('link', { name: setName })).toBeVisible();
+	await page.getByRole('button', { name: 'Alle zuklappen' }).click();
+	await expect(page.getByRole('link', { name: setName })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Reihenfolge und Überschriften bearbeiten' }).click();
 	const heading = `Wochenplan ${project}`;
 	await page.getByLabel('Name der neuen Überschrift').fill(heading);
@@ -115,5 +121,9 @@ test('teacher sorts the set overview and uses an own heading', async ({ page }, 
 	await expect(section).toBeVisible();
 	await expect(page.locator('table', { hasText: setName })).toBeVisible();
 	await page.getByRole('button', { name: 'Fertig' }).click();
+	await expect(page.getByRole('link', { name: setName })).toHaveCount(0);
+	const fold = page.getByRole('button', { name: new RegExp(heading) });
+	await expect(fold).toHaveAttribute('aria-expanded', 'false');
+	await fold.click();
 	await expect(page.getByRole('link', { name: setName })).toBeVisible();
 });

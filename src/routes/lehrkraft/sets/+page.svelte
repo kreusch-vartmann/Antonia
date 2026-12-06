@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { dateTime } from '#lib/format.ts';
+	import { dateTime, truncate } from '#lib/format.ts';
 	import { RANGE_LABEL, RANGE_ORDER } from '#lib/domain/numberRange.ts';
 	import { groupSets, rangeHeading, customHeading } from '#lib/domain/setOrder.ts';
 	import type { PageProps } from './$types';
@@ -20,6 +20,14 @@
 	const visible = $derived(
 		groups.filter((g) => g.sets.length > 0 || (sorting && g.key.startsWith('custom:')))
 	);
+	// headings are closed until the teacher opens them; while sorting all of them are open
+	let openKeys = $state<string[]>([]);
+	const isOpen = (key: string) => sorting || openKeys.includes(key);
+	const allOpen = $derived(visible.length > 0 && visible.every((g) => openKeys.includes(g.key)));
+	const toggle = (key: string) =>
+		(openKeys = openKeys.includes(key) ? openKeys.filter((k) => k !== key) : [...openKeys, key]);
+	const toggleAll = () => (openKeys = allOpen ? [] : visible.map((g) => g.key));
+	const countText = (n: number) => (n === 1 ? '1 Set' : `${n} Sets`);
 	const ownIds = $derived(new Set(data.headings.map((h) => customHeading(h.id))));
 </script>
 
@@ -28,6 +36,11 @@
 <div class="spread">
 	<h1>Aufgabensets</h1>
 	<div class="row">
+		{#if data.sets.length > 0 && !sorting}
+			<button type="button" class="btn" onclick={toggleAll}>
+				{allOpen ? 'Alle zuklappen' : 'Alle aufklappen'}
+			</button>
+		{/if}
 		{#if data.sets.length > 0}
 			<button type="button" class="btn" aria-pressed={sorting} onclick={() => (sorting = !sorting)}>
 				{sorting ? 'Fertig' : 'Reihenfolge und Überschriften bearbeiten'}
@@ -50,8 +63,25 @@
 	<p class="muted">Noch keine Sets. Lege mit „Set anlegen“ dein erstes Aufgabenset an.</p>
 {:else}
 	{#each visible as g (g.key)}
+		{@const open = isOpen(g.key)}
 		<div class="spread head">
-			<h2 class="range">{g.label}</h2>
+			<h2 class="range">
+				{#if sorting}
+					{g.label}
+				{:else}
+					<button
+						type="button"
+						class="fold"
+						aria-expanded={open}
+						aria-controls="sets-{g.key}"
+						onclick={() => toggle(g.key)}
+					>
+						<span class="arrow" aria-hidden="true">{open ? '▾' : '▸'}</span>
+						{g.label}
+						<span class="count">· {countText(g.sets.length)}</span>
+					</button>
+				{/if}
+			</h2>
 			{#if sorting}
 				<div class="row">
 					<form method="POST" action="?/moveHeading" use:enhance class="inline">
@@ -85,10 +115,12 @@
 				</div>
 			{/if}
 		</div>
-		{#if g.sets.length === 0}
+		{#if !open}
+			<!-- closed -->
+		{:else if g.sets.length === 0}
 			<p class="muted">Noch keine Sets.</p>
 		{:else}
-			<div class="table-wrap">
+			<div class="table-wrap" id="sets-{g.key}">
 				<table>
 					<thead>
 						<tr
@@ -102,7 +134,9 @@
 							<tr>
 								<td>
 									<a href="/lehrkraft/sets/{s.id}">{s.name}</a>
-									{#if s.description}<div class="muted">{s.description}</div>{/if}
+									{#if s.description}<div class="muted" title={s.description}>
+											{truncate(s.description, 100)}
+										</div>{/if}
 								</td>
 								<td class="num">{s.items}</td>
 								<td class="num">{s.assignments}</td>
@@ -197,6 +231,34 @@
 	}
 	.head {
 		align-items: flex-end;
+	}
+	.fold {
+		display: inline-flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		min-height: 2.5rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+		text-align: left;
+	}
+	.fold:hover .arrow {
+		color: var(--color-primary);
+	}
+	.fold:focus-visible {
+		outline: 3px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+	.arrow {
+		display: inline-block;
+		width: 1.2rem;
+	}
+	.count {
+		font-weight: 400;
+		color: var(--color-muted);
 	}
 	form.inline {
 		display: inline-flex;
