@@ -33,6 +33,19 @@ export const OPERAND_LABEL: Record<OperandKind, string> = {
 	fixed: 'bestimmte Zahlen …'
 };
 
+/** Constraints for the result of plus/minus tasks (e.g. "complete to the next ten"). */
+export const RESULT_KINDS = ['any', 'tens', 'hundreds', 'nextTen', 'nextHundred', 'fixed'] as const;
+export type ResultKind = (typeof RESULT_KINDS)[number];
+
+export const RESULT_LABEL: Record<ResultKind, string> = {
+	any: 'beliebig',
+	tens: 'Zehnerzahl (x0)',
+	hundreds: 'Hunderterzahl (x00)',
+	nextTen: 'nächster Zehner (37 + _ = 40)',
+	nextHundred: 'nächster Hunderter (370 + _ = 400)',
+	fixed: 'bestimmte Zahlen …'
+};
+
 export const WIZARD_RANGES = [6, 10, 20, 100, 1000] as const;
 
 const bool = z
@@ -42,6 +55,12 @@ const bool = z
 const operand = z.object({
 	kind: z.enum(OPERAND_KINDS).default('any'),
 	/** Comma separated numbers for kind "fixed", e.g. "6, 7". */
+	fixed: z.string().max(200).default('')
+});
+
+const resultSpec = z.object({
+	kind: z.enum(RESULT_KINDS).default('any'),
+	/** Comma separated numbers for kind "fixed", e.g. "10". */
 	fixed: z.string().max(200).default('')
 });
 
@@ -66,6 +85,7 @@ export const wizardParams = z
 		allowZero: bool.default(false),
 		first: operand.default({ kind: 'any', fixed: '' }),
 		second: operand.default({ kind: 'any', fixed: '' }),
+		result: resultSpec.default({ kind: 'any', fixed: '' }),
 		/** Times table rows / divisors; empty = 1 to 10. */
 		rows: z.array(z.coerce.number().int().min(1).max(20)).default([]),
 		factorFrom: z.coerce.number().int().min(0).max(20).default(1),
@@ -130,6 +150,26 @@ function matches(kind: OperandKind, fixed: number[], n: number, allowZero: boole
 	}
 }
 
+/** Does the result r of a ± b fit the constraint? */
+function resultMatches(kind: ResultKind, fixed: number[], a: number, op: Op, r: number): boolean {
+	switch (kind) {
+		case 'any':
+			return true;
+		case 'tens':
+			return r >= 10 && r % 10 === 0;
+		case 'hundreds':
+			return r >= 100 && r % 100 === 0;
+		case 'nextTen':
+		case 'nextHundred': {
+			const step = kind === 'nextTen' ? 10 : 100;
+			if (a % step === 0) return false;
+			return r === (op === '+' ? Math.ceil(a / step) : Math.floor(a / step)) * step;
+		}
+		case 'fixed':
+			return fixed.includes(r);
+	}
+}
+
 interface Candidate {
 	a: number;
 	op: Op;
@@ -147,6 +187,11 @@ function addSubCandidates(p: WizardParams): Candidate[] {
 	const all = Array.from({ length: p.range + 1 }, (_, i) => i);
 	const as = all.filter((n) => matches(p.first.kind, fixedA, n, p.allowZero));
 	const bs = all.filter((n) => matches(p.second.kind, fixedB, n, p.allowZero));
+	const fixedR = parseFixed(p.result.fixed);
+	const rk = p.result.kind;
+	// "complete to the next ten" always crosses it, so the ten transition is not asked for
+	const checkTen = p.range >= 20 && rk !== 'nextTen' && rk !== 'nextHundred';
+	const checkHundred = p.range === 1000 && rk !== 'nextHundred';
 	const out: Candidate[] = [];
 	for (const op of ops) {
 		for (const a of as) {
@@ -154,12 +199,13 @@ function addSubCandidates(p: WizardParams): Candidate[] {
 				const r = op === '+' ? a + b : a - b;
 				if (r < 0 || r > p.range) continue;
 				if (!p.allowZero && r === 0) continue;
-				if (p.range >= 20) {
+				if (!resultMatches(rk, fixedR, a, op, r)) continue;
+				if (checkTen) {
 					const t = crossesTen(a, op as '+' | '-', b);
 					if (p.tenTransition === 'with' && !t) continue;
 					if (p.tenTransition === 'without' && t) continue;
 				}
-				if (p.range === 1000) {
+				if (checkHundred) {
 					const h = crossesHundred(a, op as '+' | '-', b);
 					if (p.hundredTransition === 'with' && !h) continue;
 					if (p.hundredTransition === 'without' && h) continue;
@@ -229,8 +275,10 @@ function tagsFor(p: WizardParams): string[] {
 	tags.push(`ZR ${p.range}`);
 	if (p.op !== '-') tags.push('Plus');
 	if (p.op !== '+') tags.push('Minus');
-	if (p.range >= 20 && p.tenTransition === 'with') tags.push('mit Übergang');
-	if (p.range >= 20 && p.tenTransition === 'without') tags.push('ohne Übergang');
+	const next = p.result.kind === 'nextTen' || p.result.kind === 'nextHundred';
+	if (p.result.kind !== 'any') tags.push('Ergänzen');
+	if (!next && p.range >= 20 && p.tenTransition === 'with') tags.push('mit Übergang');
+	if (!next && p.range >= 20 && p.tenTransition === 'without') tags.push('ohne Übergang');
 	if (p.decompose !== 'none') tags.push('Zerlegung');
 	return tags;
 }
@@ -257,6 +305,9 @@ export function generateFromWizard(input: unknown): WizardResult {
 		warnings.push('Die Zahlzerlegung gibt es nur bei Plus und Minus. Sie wird ignoriert.');
 	if (wantSplit && p.gaps.some((g) => g !== 'result'))
 		warnings.push('Die Zahlzerlegung wirkt nur bei Aufgaben, bei denen das Ergebnis gesucht wird.');
+
+	if (addSub && p.result.kind !== 'any' && p.gaps.every((g) => g === 'result'))
+		warnings.push('Für Ergänzungsaufgaben bei „Was ist gesucht?“ die 2. Zahl wählen.');
 
 	const pool = shuffle(addSub ? addSubCandidates(p) : timesCandidates(p, makeRng(p.seed + 7)), r);
 	const hasRem = !addSub && p.op !== '*' && p.remainder !== 'none';
@@ -336,13 +387,23 @@ export function suggestSetName(input: unknown): string {
 	} else {
 		const fixed = parseFixed(p.second.fixed);
 		const sym = p.op === '-' ? '−' : '+';
+		const resultFixed = parseFixed(p.result.fixed);
+		const complete = p.op === '+';
+		const next = p.result.kind === 'nextTen' || p.result.kind === 'nextHundred';
 		const suffix =
-			p.range >= 20 && p.tenTransition === 'with'
-				? ' mit ZÜ'
-				: p.range >= 20 && p.tenTransition === 'without'
-					? ' ohne ZÜ'
-					: '';
-		if (p.op !== '+-' && p.second.kind === 'fixed' && fixed.length > 0) {
+			next || p.range < 20
+				? ''
+				: p.tenTransition === 'with'
+					? ' mit ZÜ'
+					: p.tenTransition === 'without'
+						? ' ohne ZÜ'
+						: '';
+		const unit = p.result.kind === 'nextTen' ? 'Zehner' : 'Hunderter';
+		if (p.op !== '+-' && next) {
+			name = complete ? `Ergänzen zum nächsten ${unit}` : `Zurück zum vorigen ${unit}`;
+		} else if (p.op !== '+-' && p.result.kind === 'fixed' && resultFixed.length === 1) {
+			name = complete ? `Ergänzen bis ${resultFixed[0]}` : `Minus auf ${resultFixed[0]}`;
+		} else if (p.op !== '+-' && p.second.kind === 'fixed' && fixed.length > 0) {
 			name = fixed.map((n) => `${sym}${n}`).join(' und ') + suffix;
 		} else {
 			name = `${OP_NAME[p.op]} bis ${p.range}${suffix}`;

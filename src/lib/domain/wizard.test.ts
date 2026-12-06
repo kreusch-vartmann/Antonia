@@ -242,3 +242,146 @@ describe('wizard: division with remainder', () => {
 		expect(r.drafts.every((d) => d.content.expr!.gap === 'result')).toBe(true);
 	});
 });
+
+describe('wizard: constraints for the result', () => {
+	it('complete to a fixed number (ZR 10, 6 + _ = 10)', () => {
+		const r = generateFromWizard({
+			op: '+',
+			range: 10,
+			gaps: ['b'],
+			result: { kind: 'fixed', fixed: '10' },
+			count: 20,
+			seed: 4
+		});
+		const list = r.drafts.map((d) => d.content.expr!);
+		expect(list.length).toBe(9);
+		for (const e of list) {
+			expect(e.gap).toBe('b');
+			expect(e.a + e.b).toBe(10);
+		}
+		expect(r.tags).toContain('Ergänzen');
+		expect(r.warnings.join(' ')).toContain('nur 9');
+	});
+
+	it('complete to the next ten with plus', () => {
+		const list = exprs({
+			op: '+',
+			range: 100,
+			gaps: ['b'],
+			result: { kind: 'nextTen' },
+			count: 20,
+			seed: 1
+		});
+		expect(list.length).toBe(20);
+		for (const e of list) {
+			expect(e.a % 10).not.toBe(0);
+			expect(e.a + e.b).toBe(Math.ceil(e.a / 10) * 10);
+		}
+	});
+
+	it('back to the previous ten with minus', () => {
+		const list = exprs({
+			op: '-',
+			range: 100,
+			gaps: ['b'],
+			result: { kind: 'nextTen' },
+			count: 20,
+			seed: 1
+		});
+		expect(list.length).toBe(20);
+		for (const e of list) {
+			expect(e.a % 10).not.toBe(0);
+			expect(e.a - e.b).toBe(Math.floor(e.a / 10) * 10);
+		}
+	});
+
+	it('the ten transition setting does not block "next ten"', () => {
+		const list = exprs({
+			op: '+',
+			range: 100,
+			gaps: ['b'],
+			tenTransition: 'without',
+			result: { kind: 'nextTen' },
+			count: 5
+		});
+		expect(list).toHaveLength(5);
+	});
+
+	it('complete to the next hundred in ZR 1000', () => {
+		const list = exprs({
+			op: '+',
+			range: 1000,
+			gaps: ['b'],
+			result: { kind: 'nextHundred' },
+			count: 10,
+			seed: 2
+		});
+		expect(list).toHaveLength(10);
+		for (const e of list) {
+			expect(e.a % 100).not.toBe(0);
+			expect(e.a + e.b).toBe(Math.ceil(e.a / 100) * 100);
+		}
+	});
+
+	it('combines with fixed numbers (complete 10 with 6 or 7 → nothing within 10)', () => {
+		const list = exprs({
+			op: '+',
+			range: 20,
+			gaps: ['b'],
+			second: { kind: 'fixed', fixed: '6, 7' },
+			result: { kind: 'fixed', fixed: '10' },
+			count: 10
+		});
+		expect(list.map((e) => `${e.a}+${e.b}`).sort()).toEqual(['3+7', '4+6']);
+	});
+
+	it('tens as result', () => {
+		const list = exprs({
+			op: '+',
+			range: 100,
+			gaps: ['b'],
+			result: { kind: 'tens' },
+			count: 10,
+			seed: 3
+		});
+		expect(list.every((e) => (e.a + e.b) % 10 === 0)).toBe(true);
+	});
+
+	it('warns when no result gap exists and when nothing fits', () => {
+		const hint = generateFromWizard({
+			op: '+',
+			range: 10,
+			result: { kind: 'fixed', fixed: '10' },
+			count: 3
+		});
+		expect(hint.warnings.join(' ')).toContain('2. Zahl');
+		const none = generateFromWizard({
+			op: '+',
+			range: 6,
+			gaps: ['b'],
+			result: { kind: 'fixed', fixed: '7' },
+			count: 3
+		});
+		expect(none.drafts).toHaveLength(0);
+		expect(none.warnings.join(' ')).toContain('keine Aufgaben');
+	});
+
+	it('suggests names', () => {
+		const base = { range: 100, gaps: ['b'] };
+		expect(suggestSetName({ ...base, op: '+', result: { kind: 'nextTen' } })).toBe(
+			'Ergänzen zum nächsten Zehner'
+		);
+		expect(suggestSetName({ ...base, op: '-', result: { kind: 'nextTen' } })).toBe(
+			'Zurück zum vorigen Zehner'
+		);
+		expect(suggestSetName({ ...base, range: 1000, op: '+', result: { kind: 'nextHundred' } })).toBe(
+			'Ergänzen zum nächsten Hunderter'
+		);
+		expect(
+			suggestSetName({ ...base, range: 10, op: '+', result: { kind: 'fixed', fixed: '10' } })
+		).toBe('Ergänzen bis 10');
+		expect(
+			suggestSetName({ ...base, range: 20, op: '-', result: { kind: 'fixed', fixed: '10' } })
+		).toBe('Minus auf 10');
+	});
+});
