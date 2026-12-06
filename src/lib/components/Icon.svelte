@@ -15,7 +15,8 @@
 		| 'logout'
 		| 'trophy'
 		| 'car'
-		| 'gear';
+		| 'gear'
+		| 'brain';
 </script>
 
 <script lang="ts">
@@ -151,6 +152,27 @@
 		/>
 		<circle cx="7.5" cy="16.5" r="2.2" fill="currentColor" />
 		<circle cx="16.5" cy="16.5" r="2.2" fill="currentColor" />
+	{:else if name === 'brain'}
+		{#each [false, true] as mirrored (mirrored)}
+			<g transform={mirrored ? 'translate(24 0) scale(-1 1)' : undefined}>
+				<path
+					d="M12 5.5A2.8 2.8 0 0 0 9 3.8a3 3 0 0 0-2.7 2.2A3.3 3.3 0 0 0 4 9.2a3.2 3.2 0 0 0 .8 2.1A3.4 3.4 0 0 0 4.5 15a3.3 3.3 0 0 0 2.4 2.3A3 3 0 0 0 9.5 20.2 2.6 2.6 0 0 0 12 18.8"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+				<path
+					d="M7 10.2h2.2M7.4 14.6h2.4M9 7.2v1.6"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.6"
+					stroke-linecap="round"
+				/>
+			</g>
+		{/each}
+		<path d="M12 5.5v13.3" fill="none" stroke="currentColor" stroke-width="1.8" />
 	{:else if name === 'gear'}
 		<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2" />
 		<circle cx="12" cy="12" r="1.8" fill="currentColor" />

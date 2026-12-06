@@ -11,6 +11,8 @@
 		/** Larger variant for the main action of a screen. */
 		large?: boolean;
 		type?: 'button' | 'submit';
+		/** For buttons that open or close something. */
+		expanded?: boolean;
 		onclick?: () => void;
 	}
 
@@ -22,6 +24,7 @@
 		disabled = false,
 		large = false,
 		type = 'button',
+		expanded,
 		onclick
 	}: Props = $props();
 </script>
@@ -37,6 +40,7 @@
 		class:large
 		{type}
 		{disabled}
+		aria-expanded={expanded}
 		aria-label={label}
 		title={label}
 		{onclick}><Icon name={icon} size={large ? 52 : 36} /></button

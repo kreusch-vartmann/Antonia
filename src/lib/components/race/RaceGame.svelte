@@ -48,6 +48,7 @@
 	let message = $state<{ kind: 'good' | 'info' | 'warn'; text: string } | null>(null);
 	let lastWrong = $state<string | null>(null);
 	let confirmExit = $state(false);
+	let showFailed = $state(false);
 	let problem = $state<{ kind: 'offline' | 'expired' | 'server'; text: string } | null>(null);
 
 	const view = $derived(payload.view);
@@ -377,6 +378,11 @@
 		location.href = '/ueben';
 	}
 
+	function toggleFailed() {
+		showFailed = !showFailed;
+		if (showFailed && settings.readAloud === 'auto') speak('Schau dir die richtige Lösung gut an.');
+	}
+
 	function restartRun() {
 		unlockMedia();
 		onrestart();
@@ -479,6 +485,26 @@
 					{:else if view.status === 'failed'}
 						<p class="big-text">Motorschaden!</p>
 						<p>{FAILED_TEXT}</p>
+						{#if view.failedTask}
+							<IconButton
+								icon="brain"
+								label="Merk dir das!"
+								large
+								expanded={showFailed}
+								onclick={toggleFailed}
+							/>
+							{#if showFailed}
+								<div class="hint solution failed-task" aria-live="polite">
+									<p>
+										Das ist die richtige Lösung:
+										<strong class="sol">{view.failedTask.solved}</strong>
+									</p>
+									{#if view.failedTask.visual}
+										<HintVisual visual={view.failedTask.visual} display={settings} />
+									{/if}
+								</div>
+							{/if}
+						{/if}
 					{:else if lostToClock}
 						<p class="lost-text">{TIME_LOST_TEXT}</p>
 					{:else if mode === 'record' && view.status === 'finished' && view.result}

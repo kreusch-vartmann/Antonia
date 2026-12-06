@@ -260,6 +260,7 @@ describe('run engine', () => {
 			const r = answer(s, { key: key(s), value: '99', ms: 1 }, 200);
 			expect(r.feedback).toMatchObject({ outcome: 'wrong', failed: true });
 			expect(view(s, 300).status).toBe('failed');
+			expect(view(s, 300).failedTask).toBeNull();
 		});
 	});
 
@@ -282,6 +283,53 @@ describe('run engine', () => {
 			expect(v.result?.stars).toBe(0);
 			// the failed run accepts no further answers
 			expect(answer(s, { key: 'x', value: '1', ms: 1 }, 300).feedback.outcome).toBe('ignored');
+		});
+
+		it('shows the failed task with solution and picture', () => {
+			const settings = { ...DEFAULT_SETTINGS };
+			const content: ArithmeticContent = {
+				format: 'arithmetic',
+				expr: { a: 8, op: '+', b: 7, gap: 'result' },
+				answer: 15
+			};
+			const s = createRun({
+				tasks: [{ id: 't', content, settings: pickTaskSettings(settings) }],
+				settings,
+				seed: 1,
+				now: 0,
+				mode: 'flawless'
+			});
+			expect(view(s, 0).failedTask).toBeNull();
+			answer(s, { key: key(s), value: '14', ms: 1 }, 100);
+			expect(view(s, 100).failedTask).toEqual({
+				solved: '8 + 7 = 15',
+				solution: '15',
+				visual: { kind: 'field', a: 8, b: 7, op: '+' }
+			});
+		});
+
+		it('a failed task above 100 has no picture', () => {
+			const settings = { ...DEFAULT_SETTINGS };
+			const content: ArithmeticContent = {
+				format: 'arithmetic',
+				expr: { a: 480, op: '+', b: 70, gap: 'result' },
+				answer: 550
+			};
+			const s = createRun({
+				tasks: [{ id: 't', content, settings: pickTaskSettings(settings) }],
+				settings,
+				seed: 1,
+				now: 0,
+				mode: 'flawless'
+			});
+			answer(s, { key: key(s), value: '540', ms: 1 }, 100);
+			expect(view(s, 100).failedTask).toMatchObject({ solution: '550', visual: null });
+		});
+
+		it('a timeout counted as a mistake shows the task too', () => {
+			const s = setup({ taskTimeLimit: 10, onTimeout: 'wrong' }, 3, 'flawless');
+			timeout(s, { key: key(s) }, 11_000);
+			expect(view(s, 11_000).failedTask).not.toBeNull();
 		});
 
 		it('a timeout counted as a mistake is an engine failure too', () => {

@@ -71,6 +71,8 @@ export interface RunState {
 	firstTry: number;
 	seq: number;
 	timeline: [number, number][];
+	/** Slot of the task that ended a flawless race (so the child can look at the solution). */
+	failedTaskId?: string;
 }
 
 export interface AnswerEventDraft {
@@ -126,6 +128,14 @@ export interface CurrentView {
 	steps: number;
 }
 
+/** The task that ended a flawless race, with its solution and picture. */
+export interface FailedTaskView {
+	/** The whole task with all answers filled in, e.g. "37 + 3 = 40". */
+	solved: string;
+	solution: string;
+	visual: Hint['visual'] | null;
+}
+
 export interface RunView {
 	mode: RunMode;
 	status: RunStatus;
@@ -135,6 +145,8 @@ export interface RunView {
 	elapsedMs: number;
 	uniqueTasks: number;
 	current: CurrentView | null;
+	/** Only in a failed "flawless" race (not in the race against the best time). */
+	failedTask: FailedTaskView | null;
 	result: RunResult | null;
 }
 
@@ -276,6 +288,23 @@ function finish(state: RunState, now: number, status: RunStatus) {
 	mark(state, now);
 }
 
+function fail(state: RunState, cur: Current, now: number) {
+	if (state.mode === 'flawless') state.failedTaskId = cur.taskId;
+	finish(state, now, 'failed');
+}
+
+function failedTask(state: RunState): FailedTaskView | null {
+	const def = state.failedTaskId ? state.tasks[state.failedTaskId] : undefined;
+	if (state.status !== 'failed' || !def) return null;
+	const fmt = formatOf(def.content);
+	const last = fmt.steps(def.content) - 1;
+	return {
+		solved: fmt.solved(def.content),
+		solution: fmt.solution(def.content, last),
+		visual: fmt.hint(def.content, last)?.visual ?? null
+	};
+}
+
 export function computeStars(firstTry: number, tasks: number, done: number, status: RunStatus) {
 	if (status === 'aborted' || status === 'failed' || tasks === 0) return 0;
 	if (status === 'timeUp' && done === 0) return 0;
@@ -392,7 +421,7 @@ export function answer(
 	}
 
 	if (isFlawlessMode(state.mode)) {
-		finish(state, now, 'failed');
+		fail(state, cur, now);
 		return { state, feedback: { outcome: 'wrong', failed: true }, events: [event] };
 	}
 
@@ -426,7 +455,7 @@ export function timeout(state: RunState, input: { key: string }, now: number): S
 	cur.timeouts += 1;
 	if (def.settings.onTimeout === 'wrong') {
 		if (isFlawlessMode(state.mode)) {
-			finish(state, now, 'failed');
+			fail(state, cur, now);
 			return { state, feedback: { outcome: 'timeout', failed: true }, events: [event] };
 		}
 		registerWrong(state, cur);
@@ -500,6 +529,7 @@ export function view(state: RunState, now: number): RunView {
 		elapsedMs: (state.finishedAt ?? now) - state.startedAt,
 		uniqueTasks: state.uniqueTasks,
 		current,
+		failedTask: failedTask(state),
 		result: result(state)
 	};
 }

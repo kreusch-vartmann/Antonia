@@ -41,6 +41,10 @@ test('teacher sets up account, child, set and assignment', async ({ page }) => {
 	await answer0.fill('5');
 	await expect(page.getByText('Die Rechnung geht nicht auf.')).toHaveCount(0);
 	if (shots) await page.screenshot({ path: `${shots}/02-wizard.png`, fullPage: true });
+	// new sets present their tasks in random order; this test needs the fixed order
+	await page.getByText('Einstellungen für dieses Set').click();
+	await expect(page.getByLabel('Reihenfolge')).toHaveValue('shuffle');
+	await page.getByLabel('Reihenfolge').selectOption('fixed');
 	await page.getByRole('button', { name: 'Set speichern' }).click();
 	await expect(page.getByRole('heading', { name: 'Einmaleins 5er-Reihe' })).toBeVisible();
 
@@ -138,6 +142,22 @@ test('child races and finishes', async ({ page }) => {
 	await expect(page.getByText('2 · 5 = 10', { exact: true })).toBeVisible();
 	await expect(page.getByText('Deine falschen Antworten: 9')).toBeVisible();
 	await expect(page.getByText('Tipp:')).toBeVisible();
+	await a11y(page);
+
+	// flawless race: a mistake ends it, the brain button shows the solution
+	await page.goto('/ueben');
+	await page.getByRole('link', { name: 'Einmaleins 5er-Reihe – Fehlerfrei' }).click();
+	await page.getByRole('button', { name: 'Los!' }).click();
+	await expect(page.getByText('1 · 5 =')).toBeVisible({ timeout: 15_000 });
+	await page.getByRole('button', { name: '9', exact: true }).click();
+	await page.getByRole('button', { name: 'Fertig' }).click();
+	await expect(page.getByText('Motorschaden!')).toBeVisible();
+	await expect(page.getByText('1 · 5 = 5', { exact: true })).toHaveCount(0);
+	const brain = page.getByRole('button', { name: 'Merk dir das!' });
+	await expect(brain).toHaveAttribute('aria-expanded', 'false');
+	await brain.click();
+	await expect(brain).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByText('1 · 5 = 5', { exact: true })).toBeVisible();
 	await a11y(page);
 });
 
