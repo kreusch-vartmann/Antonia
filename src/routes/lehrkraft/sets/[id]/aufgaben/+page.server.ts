@@ -1,8 +1,9 @@
 import { error, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { db, requireTeacher } from '#lib/server/auth/guard.ts';
-import { addItems, getSet } from '#lib/server/services/sets.ts';
+import { addItems, getSet, getSetItems } from '#lib/server/services/sets.ts';
 import { guarded, isUuid } from '#lib/server/forms.ts';
+import { contentKind } from '#lib/domain/numberRange.ts';
 import { previewFromForm, withNewTasks } from '#lib/server/wizardForm.ts';
 
 export const load: PageServerLoad = async (event) => {
@@ -10,7 +11,8 @@ export const load: PageServerLoad = async (event) => {
 	if (!isUuid(event.params.id)) error(404, 'Nicht gefunden');
 	const set = await getSet(db(), teacherId, event.params.id);
 	if (!set) error(404, 'Nicht gefunden');
-	return { set: { id: set.id, name: set.name } };
+	const kind = contentKind((await getSetItems(db(), set.id)).map((i) => i.task.content));
+	return { set: { id: set.id, name: set.name }, kind };
 };
 
 export const actions: Actions = {

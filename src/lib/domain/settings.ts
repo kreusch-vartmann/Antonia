@@ -28,6 +28,8 @@ export const settingsSchema = z.object({
 	repeatWrong: z.boolean(),
 	/** Time limit per task in seconds (0 = off). */
 	taskTimeLimit: z.number().int().min(0).max(600),
+	/** Quick recognition: how long the quantity is shown, in milliseconds. */
+	flashTime: z.number().int().min(200).max(10000),
 	/** What happens when the task time runs out. */
 	onTimeout: z.enum(['retryLater', 'wrong']),
 	/** Target time in seconds for the race against the clock (0 = not offered). */
@@ -71,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	solutionAfter: 2,
 	repeatWrong: true,
 	taskTimeLimit: 0,
+	flashTime: 2000,
 	onTimeout: 'retryLater',
 	targetTime: 0,
 	showTimer: true,
@@ -222,6 +225,18 @@ export interface SettingMeta {
 	visibleWhen?: { key: SettingKey; value: string };
 	/** Label for stored numbers that are not among the options. */
 	formatNumber?: (n: number) => string;
+	/** Only meaningful for one kind of tasks; hidden in sets that have only the other kind. */
+	only?: 'arithmetic' | 'blitz';
+}
+
+/** Which kinds of tasks a set has; "mixed" shows all settings. */
+export type ContentKind = 'arithmetic' | 'blitz' | 'mixed';
+
+/** Settings that make no sense for a set with only this kind of tasks. */
+export function irrelevantKeys(kind: ContentKind): SettingKey[] {
+	if (kind === 'mixed') return [];
+	const other = kind === 'blitz' ? 'arithmetic' : 'blitz';
+	return (Object.keys(SETTING_META) as SettingKey[]).filter((k) => SETTING_META[k].only === other);
 }
 
 type Option = { value: string; label: string };
@@ -232,6 +247,10 @@ const numeric = (values: number[], label: (n: number) => string): Option[] =>
 
 const tries = (n: number) => (n === 1 ? 'Nach 1 Fehlversuch' : `Nach ${n} Fehlversuchen`);
 const seconds = (n: number) => (n % 60 === 0 && n >= 120 ? `${n / 60} Minuten` : `${n} Sekunden`);
+const flashSeconds = (ms: number) => {
+	const s = String(ms / 1000).replace('.', ',');
+	return ms === 1000 ? '1 Sekunde' : `${s} Sekunden`;
+};
 
 export const SETTING_META: Record<SettingKey, SettingMeta> = {
 	answerFormat: {
@@ -295,7 +314,8 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
 		options: [{ value: '0', label: 'Kein Tipp' }, ...numeric([1, 2, 3, 4, 5], tries)],
 		formatNumber: tries,
 		group: 'Hilfen bei Fehlern',
-		levels: ['set']
+		levels: ['set'],
+		only: 'arithmetic'
 	},
 	solutionAfter: {
 		label: 'Lösung zeigen',
@@ -304,13 +324,15 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
 		options: numeric([1, 2, 3, 4, 5, 6], tries),
 		formatNumber: tries,
 		group: 'Hilfen bei Fehlern',
-		levels: ['set']
+		levels: ['set'],
+		only: 'arithmetic'
 	},
 	repeatWrong: {
 		label: 'Nicht sofort gelöste Aufgaben später wiederholen',
 		type: 'boolean',
 		group: 'Hilfen bei Fehlern',
-		levels: ['set']
+		levels: ['set'],
+		only: 'arithmetic'
 	},
 	taskTimeLimit: {
 		label: 'Zeit pro Aufgabe',
@@ -321,7 +343,21 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
 		],
 		formatNumber: seconds,
 		group: 'Zeit',
-		levels: ['set', 'student']
+		levels: ['set', 'student'],
+		only: 'arithmetic'
+	},
+	flashTime: {
+		label: 'Anzeigedauer bei Blitzblick',
+		help: 'So lange sieht das Kind die Menge. Danach hat es beliebig viel Zeit zum Antworten.',
+		type: 'enum',
+		options: [500, 1000, 1500, 2000, 3000, 4000, 5000, 7000, 10000].map((ms) => ({
+			value: String(ms),
+			label: flashSeconds(ms)
+		})),
+		formatNumber: flashSeconds,
+		group: 'Zeit',
+		levels: ['set', 'student'],
+		only: 'blitz'
 	},
 	onTimeout: {
 		label: 'Wenn die Zeit pro Aufgabe abläuft',
@@ -331,7 +367,8 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
 		options: [
 			{ value: 'retryLater', label: 'Später nochmal stellen' },
 			{ value: 'wrong', label: 'Als Fehlversuch werten' }
-		]
+		],
+		only: 'arithmetic'
 	},
 	showTimer: {
 		label: 'Zeitanzeige (Tank) sichtbar',
@@ -383,7 +420,8 @@ export const SETTING_META: Record<SettingKey, SettingMeta> = {
 		options: [
 			{ value: 'dots', label: 'Punktfeld' },
 			{ value: 'dienes', label: 'Dienes-Material (Stangen und Würfel)' }
-		]
+		],
+		only: 'arithmetic'
 	},
 	numberColors: {
 		label: 'Farben der Zahlen',

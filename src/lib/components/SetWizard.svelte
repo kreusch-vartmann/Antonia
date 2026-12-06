@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import DraftRow, { type DraftInit } from './DraftRow.svelte';
+	import BlitzDraftRow, { type BlitzDraftInit } from './BlitzDraftRow.svelte';
+	import QuantityVisual from './visual/QuantityVisual.svelte';
 	import SettingsEditor from './SettingsEditor.svelte';
 	import {
 		OPERAND_LABEL,
@@ -10,6 +12,15 @@
 		type WizardPreview
 	} from '#lib/domain/wizard.ts';
 	import type { SettingsLayer } from '#lib/domain/settings.ts';
+	import { BLITZ_RANGES, FLASH_TIMES, generateBlitz } from '#lib/domain/blitzWizard.ts';
+	import type { QuantityDisplay } from '#lib/domain/formats/types.ts';
+	import {
+		DISPLAY_ORDER,
+		QUANTITY_LABEL,
+		QUANTITY_MAX,
+		displaysFor
+	} from '#lib/domain/quantity.ts';
+	import { formatSettingValue } from '#lib/domain/settings.ts';
 
 	interface Props {
 		/** A new set, or more tasks for an existing set. */
@@ -18,9 +29,11 @@
 		form: { preview?: WizardPreview; error?: string; where?: string } | null | undefined;
 		/** Display settings the teacher chose as the standard for new sets. */
 		setDefaults?: SettingsLayer;
+		/** Calculation chosen at the start (e.g. quick recognition when adding to such a set). */
+		initialOp?: string;
 	}
 
-	let { target, form, setDefaults = {} }: Props = $props();
+	let { target, form, setDefaults = {}, initialOp }: Props = $props();
 
 	const OPS = [
 		{ value: '+', symbol: '+', label: 'Plus' },
@@ -28,12 +41,14 @@
 		{ value: '+-', symbol: '±', label: 'Plus und Minus' },
 		{ value: '*', symbol: '·', label: 'Mal' },
 		{ value: ':', symbol: ':', label: 'Geteilt' },
-		{ value: '*:', symbol: '·:', label: 'Mal und Geteilt' }
+		{ value: '*:', symbol: '·:', label: 'Mal und Geteilt' },
+		{ value: 'blitz', symbol: '⚡', label: 'Blitzblick' }
 	];
 	const RANGES = [6, 10, 20, 100, 1000];
 
 	// answers of step 1
-	let op = $state('+');
+	// svelte-ignore state_referenced_locally
+	let op = $state(initialOp ?? '+');
 	let range = $state(20);
 	let gaps = $state<string[]>(['result']);
 	let tenTransition = $state('any');
@@ -43,6 +58,12 @@
 	let count = $state(10);
 	let rounds = $state(1);
 	let rows = $state<string[]>([]);
+	// quick recognition
+	let blitzFrom = $state(1);
+	let blitzTo = $state(10);
+	let blitzFixed = $state('');
+	let blitzDisplays = $state<QuantityDisplay[]>(['fingers', 'dice', 'dots']);
+	let blitzFlash = $state(2000);
 	// fine settings
 	let firstKind = $state<OperandKind>('any');
 	let secondKind = $state<OperandKind>('any');
@@ -50,7 +71,24 @@
 	let factorFrom = $state(1);
 	let factorTo = $state(10);
 
+	const blitz = $derived(op === 'blitz');
 	const addSub = $derived(op === '+' || op === '-' || op === '+-');
+	/** What the quick recognition choices result in: number of tasks and hints. */
+	const blitzInfo = $derived.by(() => {
+		try {
+			const r = generateBlitz({
+				from: blitzFrom,
+				to: blitzTo,
+				fixed: blitzFixed,
+				displays: blitzDisplays
+			});
+			return { count: r.drafts.length, warnings: r.warnings };
+		} catch {
+			return { count: 0, warnings: ['„von“ muss kleiner oder gleich „bis“ sein.'] };
+		}
+	});
+	/** The largest quantity of the choice (for the hints at the displays). */
+	const blitzMax = $derived(Math.max(blitzFrom, blitzTo));
 	const hasDivision = $derived(op === ':' || op === '*:');
 	const OP_WORD: Record<string, string> = {
 		'+': 'Plus',
@@ -89,7 +127,12 @@
 	let mode = $state<'generate' | 'manual'>('generate');
 	let preview = $state<WizardPreview | null>(null);
 	let previewId = $state(0);
-	let items = $state<{ id: number; draft: DraftInit }[]>([]);
+	type Item =
+		| { id: number; kind: 'arithmetic'; draft: DraftInit }
+		| { id: number; kind: 'blitz'; draft: BlitzDraftInit };
+	let items = $state<Item[]>([]);
+	// which kind of rows the table shows: decided when the rows were made, not by the tiles above
+	let rowKind = $state<'arithmetic' | 'blitz'>('arithmetic');
 	let nextId = $state(0);
 	let rowStates = $state<Record<number, { include: boolean; problem: boolean }>>({});
 	let name = $state('');
@@ -116,16 +159,24 @@
 			preview = p;
 			previewId += 1;
 			mode = 'generate';
-			items = p.drafts.map((d, i) => ({
-				id: i,
-				draft: {
-					expr: d.expr,
-					answer: d.answer,
-					hint: d.hint,
-					decompose: d.decompose,
-					withRemainder: d.withRemainder
-				}
-			}));
+			rowKind = p.blitzDrafts ? 'blitz' : 'arithmetic';
+			items = p.blitzDrafts
+				? p.blitzDrafts.map((d, i) => ({
+						id: i,
+						kind: 'blitz' as const,
+						draft: { n: d.n, display: d.display }
+					}))
+				: p.drafts.map((d, i) => ({
+						id: i,
+						kind: 'arithmetic' as const,
+						draft: {
+							expr: d.expr,
+							answer: d.answer,
+							hint: d.hint,
+							decompose: d.decompose,
+							withRemainder: d.withRemainder
+						}
+					}));
 			nextId = items.length;
 			rowStates = {};
 			if (!nameTouched) name = p.name;
@@ -134,6 +185,7 @@
 
 	function startManual() {
 		mode = 'manual';
+		rowKind = blitz ? 'blitz' : 'arithmetic';
 		preview = null;
 		previewId += 1;
 		rowStates = {};
@@ -163,12 +215,27 @@
 	}
 
 	function addRows(n: number) {
-		const more = Array.from({ length: n }, (_, i) => ({
-			id: nextId + i,
-			draft: presetRow(nextId + i)
-		}));
+		const more: Item[] = Array.from({ length: n }, (_, i) =>
+			rowKind === 'blitz'
+				? {
+						id: nextId + i,
+						kind: 'blitz' as const,
+						draft: { n: null, display: blitzDisplays[0] ?? DISPLAY_ORDER[0] }
+					}
+				: { id: nextId + i, kind: 'arithmetic' as const, draft: presetRow(nextId + i) }
+		);
 		nextId += n;
 		items = [...items, ...more];
+	}
+
+	/** A new row below `id` with the same quantity and the next display that fits. */
+	function copyRow(id: number, n: number, display: QuantityDisplay) {
+		const fitting = displaysFor(n);
+		const next = fitting[(fitting.indexOf(display) + 1) % fitting.length] ?? display;
+		const at = items.findIndex((it) => it.id === id);
+		const row: Item = { id: nextId, kind: 'blitz', draft: { n, display: next } };
+		nextId += 1;
+		items = [...items.slice(0, at + 1), row, ...items.slice(at + 1)];
 	}
 
 	function remove(id: number) {
@@ -215,283 +282,416 @@
 				{/each}
 			</fieldset>
 
-			{#if addSub}
+			{#if blitz}
 				<fieldset class="tiles">
 					<legend>Zahlenraum</legend>
-					{#each RANGES as r (r)}
-						<label class="tile" class:sel={range === r}>
-							<input
-								type="radio"
-								name="p.range"
-								value={r}
-								bind:group={range}
-								class="visually-hidden"
-							/>
+					{#each BLITZ_RANGES as r (r)}
+						<button
+							type="button"
+							class="tile"
+							class:sel={blitzFixed.trim() === '' && blitzFrom === 1 && blitzTo === r}
+							onclick={() => {
+								blitzFrom = 1;
+								blitzTo = r;
+								blitzFixed = '';
+							}}
+						>
 							<span class="sym">{r}</span>
 							<span>bis {r}</span>
-						</label>
+						</button>
 					{/each}
 				</fieldset>
-			{:else}
+
+				<div class="grid-2">
+					<label class="field">
+						<span>Mengen von</span>
+						<input
+							name="p.from"
+							type="number"
+							min="1"
+							max="100"
+							bind:value={blitzFrom}
+							disabled={blitzFixed.trim() !== ''}
+						/>
+					</label>
+					<label class="field">
+						<span>bis</span>
+						<input
+							name="p.to"
+							type="number"
+							min="1"
+							max="100"
+							bind:value={blitzTo}
+							disabled={blitzFixed.trim() !== ''}
+						/>
+					</label>
+				</div>
+				<label class="field">
+					<span>Oder nur bestimmte Mengen (z. B. 4, 6, 9)</span>
+					<input name="p.fixed" maxlength="200" bind:value={blitzFixed} />
+				</label>
+
 				<fieldset>
-					<legend>Welche Reihen?</legend>
+					<legend>Darstellung</legend>
 					<div class="row">
-						{#each Array.from({ length: 10 }, (_, i) => String(i + 1)) as r (r)}
+						{#each DISPLAY_ORDER as d (d)}
 							<label class="row check">
-								<input type="checkbox" name="p.rows" value={r} bind:group={rows} />
-								{r}er
+								<input type="checkbox" name="p.displays" value={d} bind:group={blitzDisplays} />
+								{QUANTITY_LABEL[d]}{#if d === 'fingers' || d === 'dice'}
+									<span class="muted small">(bis {QUANTITY_MAX[d]})</span>{/if}
 							</label>
 						{/each}
 					</div>
-					<p class="muted small">Nichts angehakt: alle Reihen von 1 bis 10.</p>
-				</fieldset>
-			{/if}
-
-			{#if hasDivision}
-				<fieldset>
-					<legend>Rest bei Geteiltaufgaben</legend>
-					<div class="row">
-						<label class="row check"
-							><input type="radio" name="p.remainder" value="none" bind:group={remainder} /> ohne Rest</label
-						>
-						<label class="row check"
-							><input type="radio" name="p.remainder" value="only" bind:group={remainder} /> nur mit Rest</label
-						>
-						<label class="row check"
-							><input type="radio" name="p.remainder" value="mixed" bind:group={remainder} /> mit und
-							ohne Rest</label
-						>
-					</div>
-					{#if remainder !== 'none'}
-						<p class="muted small">
-							Das Kind gibt erst das Ergebnis ein, dann den Rest: 17 : 5 = □ R □. Bei „mit und ohne
-							Rest“ haben alle Aufgaben das Kästchen für den Rest (ohne Rest ist es 0).
-						</p>
+					<ul class="samples" aria-label="Beispiele für die gewählten Darstellungen">
+						{#each DISPLAY_ORDER.filter((d) => blitzDisplays.includes(d)) as d (d)}
+							<li>
+								<QuantityVisual n={6} display={d} size="small" />
+								<span class="muted small">{QUANTITY_LABEL[d]}</span>
+							</li>
+						{/each}
+					</ul>
+					<p class="muted small">
+						Jede Menge wird in jeder angehakten Darstellung zu einer eigenen Aufgabe, soweit die
+						Darstellung zur Menge passt. In der Vorschau kannst du jede Aufgabe ändern.
+					</p>
+					{#if blitzFixed.trim() === '' && blitzMax > 10 && blitzDisplays.includes('fingers')}
+						<p class="muted small">Fingerbilder gibt es nur bis 10.</p>
 					{/if}
 				</fieldset>
-			{/if}
 
-			<fieldset>
-				<legend>Was ist gesucht?</legend>
-				<div class="row">
-					<label class="row check"
-						><input type="checkbox" name="p.gaps" value="result" bind:group={gaps} /> das Ergebnis</label
-					>
-					<label class="row check"
-						><input type="checkbox" name="p.gaps" value="a" bind:group={gaps} /> die 1. Zahl</label
-					>
-					<label class="row check"
-						><input type="checkbox" name="p.gaps" value="b" bind:group={gaps} /> die 2. Zahl</label
-					>
-				</div>
-				{#if gaps.length === 0}
-					<p class="muted small">Nichts angehakt: Es wird das Ergebnis gesucht.</p>
-				{/if}
-			</fieldset>
-
-			{#if addSub && range >= 20 && askTen}
-				<fieldset>
-					<legend>Zehnerübergang</legend>
-					<div class="row">
-						<label class="row check"
-							><input type="radio" name="p.tenTransition" value="any" bind:group={tenTransition} /> egal</label
-						>
-						<label class="row check"
-							><input
-								type="radio"
-								name="p.tenTransition"
-								value="without"
-								bind:group={tenTransition}
-							/> ohne Übergang</label
-						>
-						<label class="row check"
-							><input type="radio" name="p.tenTransition" value="with" bind:group={tenTransition} /> mit
-							Übergang</label
-						>
-					</div>
-				</fieldset>
-			{/if}
-
-			{#if addSub && range === 1000 && askHundred}
-				<fieldset>
-					<legend>Hunderterübergang</legend>
-					<div class="row">
-						<label class="row check"
-							><input
-								type="radio"
-								name="p.hundredTransition"
-								value="any"
-								bind:group={hundredTransition}
-							/> egal</label
-						>
-						<label class="row check"
-							><input
-								type="radio"
-								name="p.hundredTransition"
-								value="without"
-								bind:group={hundredTransition}
-							/> ohne Übergang</label
-						>
-						<label class="row check"
-							><input
-								type="radio"
-								name="p.hundredTransition"
-								value="with"
-								bind:group={hundredTransition}
-							/> mit Übergang</label
-						>
-					</div>
-				</fieldset>
-			{/if}
-
-			{#if addSub}
-				<fieldset>
-					<legend>Zahlzerlegung</legend>
-					<div class="row">
-						<label class="row check"
-							><input type="radio" name="p.decompose" value="none" bind:group={decompose} /> keine</label
-						>
-						<label class="row check"
-							><input type="radio" name="p.decompose" value="boxes" bind:group={decompose} /> Kästchen
-							unter der 2. Zahl</label
-						>
-						<label class="row check"
-							><input type="radio" name="p.decompose" value="equation" bind:group={decompose} /> neue
-							Gleichung</label
-						>
-					</div>
-					<p class="muted small">
-						Das Kind tippt erst die beiden Teile der 2. Zahl, dann das Ergebnis. Beispiel
-						„Kästchen“: <span class="a">8</span> + <span class="b">7</span> = □ mit zwei Kästchen
-						unter der <span class="b">7</span> (2 und 5). Beispiel „neue Gleichung“:
-						<span class="a">8</span>
-						+ <span class="b">7</span> in der ersten Zeile, darunter = <span class="a">8</span> +
-						<span class="b">2</span> + <span class="b">5</span> = 15. Die Zerlegung gibt es bei Aufgaben
-						mit gesuchtem Ergebnis, wenn sie sinnvoll ist (Übergang zur nächsten Zehnerzahl oder Zehner
-						und Einer).
-					</p>
-				</fieldset>
-			{/if}
-
-			<div class="grid-2">
-				<label class="field">
-					<span>Anzahl der Aufgaben</span>
-					<input name="p.count" type="number" min="1" max="100" bind:value={count} required />
-				</label>
-				{#if target.kind === 'new'}
-					<fieldset>
-						<legend>Wie oft alle Aufgaben?</legend>
-						<div class="row">
-							{#each [1, 2, 3] as r (r)}
-								<label class="row check"
-									><input type="radio" name="p.rounds" value={r} bind:group={rounds} />
-									{r}×</label
-								>
+				<div class="grid-2">
+					<label class="field">
+						<span>Anzeigedauer</span>
+						<select name="p.flashTime" bind:value={blitzFlash}>
+							{#each FLASH_TIMES as ms (ms)}
+								<option value={ms}>{formatSettingValue('flashTime', ms)}</option>
 							{/each}
+						</select>
+					</label>
+					{#if target.kind === 'new'}
+						<fieldset>
+							<legend>Wie oft alle Aufgaben?</legend>
+							<div class="row">
+								{#each [1, 2, 3] as r (r)}
+									<label class="row check"
+										><input type="radio" name="p.rounds" value={r} bind:group={rounds} />
+										{r}×</label
+									>
+								{/each}
+							</div>
+						</fieldset>
+					{/if}
+				</div>
+				<p class="muted">
+					Das sind <strong>{blitzInfo.count} Aufgaben</strong
+					>{#if target.kind === 'new' && rounds > 1}
+						– das Rennen hat dann <strong>{blitzInfo.count * rounds} Aufgaben</strong>{/if}.
+				</p>
+				{#if blitzInfo.warnings.length > 0}
+					<div class="notice" role="status">
+						{#each blitzInfo.warnings as w (w)}<p>{w}</p>{/each}
+					</div>
+				{/if}
+				<p>
+					<button type="button" class="linklike" onclick={startManual}
+						>Stattdessen Aufgaben selbst festlegen …</button
+					>
+				</p>
+			{:else}
+				{#if addSub}
+					<fieldset class="tiles">
+						<legend>Zahlenraum</legend>
+						{#each RANGES as r (r)}
+							<label class="tile" class:sel={range === r}>
+								<input
+									type="radio"
+									name="p.range"
+									value={r}
+									bind:group={range}
+									class="visually-hidden"
+								/>
+								<span class="sym">{r}</span>
+								<span>bis {r}</span>
+							</label>
+						{/each}
+					</fieldset>
+				{:else}
+					<fieldset>
+						<legend>Welche Reihen?</legend>
+						<div class="row">
+							{#each Array.from({ length: 10 }, (_, i) => String(i + 1)) as r (r)}
+								<label class="row check">
+									<input type="checkbox" name="p.rows" value={r} bind:group={rows} />
+									{r}er
+								</label>
+							{/each}
+						</div>
+						<p class="muted small">Nichts angehakt: alle Reihen von 1 bis 10.</p>
+					</fieldset>
+				{/if}
+
+				{#if hasDivision}
+					<fieldset>
+						<legend>Rest bei Geteiltaufgaben</legend>
+						<div class="row">
+							<label class="row check"
+								><input type="radio" name="p.remainder" value="none" bind:group={remainder} /> ohne Rest</label
+							>
+							<label class="row check"
+								><input type="radio" name="p.remainder" value="only" bind:group={remainder} /> nur mit
+								Rest</label
+							>
+							<label class="row check"
+								><input type="radio" name="p.remainder" value="mixed" bind:group={remainder} /> mit und
+								ohne Rest</label
+							>
+						</div>
+						{#if remainder !== 'none'}
+							<p class="muted small">
+								Das Kind gibt erst das Ergebnis ein, dann den Rest: 17 : 5 = □ R □. Bei „mit und
+								ohne Rest“ haben alle Aufgaben das Kästchen für den Rest (ohne Rest ist es 0).
+							</p>
+						{/if}
+					</fieldset>
+				{/if}
+
+				<fieldset>
+					<legend>Was ist gesucht?</legend>
+					<div class="row">
+						<label class="row check"
+							><input type="checkbox" name="p.gaps" value="result" bind:group={gaps} /> das Ergebnis</label
+						>
+						<label class="row check"
+							><input type="checkbox" name="p.gaps" value="a" bind:group={gaps} /> die 1. Zahl</label
+						>
+						<label class="row check"
+							><input type="checkbox" name="p.gaps" value="b" bind:group={gaps} /> die 2. Zahl</label
+						>
+					</div>
+					{#if gaps.length === 0}
+						<p class="muted small">Nichts angehakt: Es wird das Ergebnis gesucht.</p>
+					{/if}
+				</fieldset>
+
+				{#if addSub && range >= 20 && askTen}
+					<fieldset>
+						<legend>Zehnerübergang</legend>
+						<div class="row">
+							<label class="row check"
+								><input
+									type="radio"
+									name="p.tenTransition"
+									value="any"
+									bind:group={tenTransition}
+								/> egal</label
+							>
+							<label class="row check"
+								><input
+									type="radio"
+									name="p.tenTransition"
+									value="without"
+									bind:group={tenTransition}
+								/> ohne Übergang</label
+							>
+							<label class="row check"
+								><input
+									type="radio"
+									name="p.tenTransition"
+									value="with"
+									bind:group={tenTransition}
+								/> mit Übergang</label
+							>
 						</div>
 					</fieldset>
 				{/if}
-			</div>
-			{#if target.kind === 'new'}
-				<p class="muted">
-					Das Rennen hat dann <strong>{(Number(count) || 0) * rounds} Aufgaben</strong>.
-				</p>
-			{/if}
 
-			<details class="fine">
-				<summary
-					><strong>Feineinstellung</strong> <span class="muted small">(optional)</span></summary
-				>
-				<div class="stack fine-body">
-					{#if addSub}
-						<div class="grid-2">
-							<div class="stack">
-								<label class="field">
-									<span>1. Zahl</span>
-									<select name="p.first.kind" bind:value={firstKind}>
-										{#each operandKinds as k (k)}
-											<option value={k}>{OPERAND_LABEL[k]}</option>
-										{/each}
-									</select>
-								</label>
-								{#if firstKind === 'fixed'}
-									<label class="field">
-										<span>Welche Zahlen? (z. B. 6, 7)</span>
-										<input name="p.first.fixed" maxlength="200" />
-									</label>
-								{/if}
-							</div>
-							<div class="stack">
-								<label class="field">
-									<span>2. Zahl</span>
-									<select name="p.second.kind" bind:value={secondKind}>
-										{#each operandKinds as k (k)}
-											<option value={k}>{OPERAND_LABEL[k]}</option>
-										{/each}
-									</select>
-								</label>
-								{#if secondKind === 'fixed'}
-									<label class="field">
-										<span>Welche Zahlen? (z. B. 6, 7)</span>
-										<input name="p.second.fixed" maxlength="200" />
-									</label>
-								{/if}
-							</div>
-							<div class="stack">
-								<label class="field">
-									<span>Ergebnis</span>
-									<select name="p.result.kind" bind:value={resultKind}>
-										{#each resultKinds as k (k)}
-											<option value={k}>{RESULT_LABEL[k]}</option>
-										{/each}
-									</select>
-								</label>
-								{#if resultKind === 'fixed'}
-									<label class="field">
-										<span>Welche Zahlen? (z. B. 10)</span>
-										<input name="p.result.fixed" maxlength="200" />
-									</label>
-								{/if}
-							</div>
+				{#if addSub && range === 1000 && askHundred}
+					<fieldset>
+						<legend>Hunderterübergang</legend>
+						<div class="row">
+							<label class="row check"
+								><input
+									type="radio"
+									name="p.hundredTransition"
+									value="any"
+									bind:group={hundredTransition}
+								/> egal</label
+							>
+							<label class="row check"
+								><input
+									type="radio"
+									name="p.hundredTransition"
+									value="without"
+									bind:group={hundredTransition}
+								/> ohne Übergang</label
+							>
+							<label class="row check"
+								><input
+									type="radio"
+									name="p.hundredTransition"
+									value="with"
+									bind:group={hundredTransition}
+								/> mit Übergang</label
+							>
 						</div>
-						{#if resultKind !== 'any' && gaps.every((g) => g === 'result')}
-							<p class="muted small">
-								Tipp: Für Ergänzungsaufgaben (z. B. 7 + □ = 10) oben bei „Was ist gesucht?“ die 2.
-								Zahl wählen.
-							</p>
-						{/if}
-						<label class="row check"
-							><input type="checkbox" name="p.allowZero" /> Auch die Null als Zahl oder Ergebnis erlauben</label
-						>
-					{:else}
-						<div class="grid-2">
-							<label class="field">
-								<span>Faktor von</span>
-								<input name="p.factorFrom" type="number" min="0" max="20" bind:value={factorFrom} />
-							</label>
-							<label class="field">
-								<span>Faktor bis</span>
-								<input name="p.factorTo" type="number" min="0" max="20" bind:value={factorTo} />
-							</label>
+					</fieldset>
+				{/if}
+
+				{#if addSub}
+					<fieldset>
+						<legend>Zahlzerlegung</legend>
+						<div class="row">
+							<label class="row check"
+								><input type="radio" name="p.decompose" value="none" bind:group={decompose} /> keine</label
+							>
+							<label class="row check"
+								><input type="radio" name="p.decompose" value="boxes" bind:group={decompose} /> Kästchen
+								unter der 2. Zahl</label
+							>
+							<label class="row check"
+								><input type="radio" name="p.decompose" value="equation" bind:group={decompose} /> neue
+								Gleichung</label
+							>
 						</div>
-						{#if op !== ':'}
-							<label class="field">
-								<span>Schreibweise</span>
-								<select name="p.orientation">
-									<option value="kxn">3 · 5 (Reihe hinten)</option>
-									<option value="nxk">5 · 3 (Reihe vorne)</option>
-									<option value="both">beides (Tauschaufgaben)</option>
-								</select>
-							</label>
-						{/if}
+						<p class="muted small">
+							Das Kind tippt erst die beiden Teile der 2. Zahl, dann das Ergebnis. Beispiel
+							„Kästchen“: <span class="a">8</span> + <span class="b">7</span> = □ mit zwei Kästchen
+							unter der <span class="b">7</span> (2 und 5). Beispiel „neue Gleichung“:
+							<span class="a">8</span>
+							+ <span class="b">7</span> in der ersten Zeile, darunter = <span class="a">8</span> +
+							<span class="b">2</span> + <span class="b">5</span> = 15. Die Zerlegung gibt es bei Aufgaben
+							mit gesuchtem Ergebnis, wenn sie sinnvoll ist (Übergang zur nächsten Zehnerzahl oder Zehner
+							und Einer).
+						</p>
+					</fieldset>
+				{/if}
+
+				<div class="grid-2">
+					<label class="field">
+						<span>Anzahl der Aufgaben</span>
+						<input name="p.count" type="number" min="1" max="100" bind:value={count} required />
+					</label>
+					{#if target.kind === 'new'}
+						<fieldset>
+							<legend>Wie oft alle Aufgaben?</legend>
+							<div class="row">
+								{#each [1, 2, 3] as r (r)}
+									<label class="row check"
+										><input type="radio" name="p.rounds" value={r} bind:group={rounds} />
+										{r}×</label
+									>
+								{/each}
+							</div>
+						</fieldset>
 					{/if}
-					<p>
-						<button type="button" class="linklike" onclick={startManual}
-							>Stattdessen Aufgaben selbst festlegen …</button
-						>
-					</p>
 				</div>
-			</details>
+				{#if target.kind === 'new'}
+					<p class="muted">
+						Das Rennen hat dann <strong>{(Number(count) || 0) * rounds} Aufgaben</strong>.
+					</p>
+				{/if}
+
+				<details class="fine">
+					<summary
+						><strong>Feineinstellung</strong> <span class="muted small">(optional)</span></summary
+					>
+					<div class="stack fine-body">
+						{#if addSub}
+							<div class="grid-2">
+								<div class="stack">
+									<label class="field">
+										<span>1. Zahl</span>
+										<select name="p.first.kind" bind:value={firstKind}>
+											{#each operandKinds as k (k)}
+												<option value={k}>{OPERAND_LABEL[k]}</option>
+											{/each}
+										</select>
+									</label>
+									{#if firstKind === 'fixed'}
+										<label class="field">
+											<span>Welche Zahlen? (z. B. 6, 7)</span>
+											<input name="p.first.fixed" maxlength="200" />
+										</label>
+									{/if}
+								</div>
+								<div class="stack">
+									<label class="field">
+										<span>2. Zahl</span>
+										<select name="p.second.kind" bind:value={secondKind}>
+											{#each operandKinds as k (k)}
+												<option value={k}>{OPERAND_LABEL[k]}</option>
+											{/each}
+										</select>
+									</label>
+									{#if secondKind === 'fixed'}
+										<label class="field">
+											<span>Welche Zahlen? (z. B. 6, 7)</span>
+											<input name="p.second.fixed" maxlength="200" />
+										</label>
+									{/if}
+								</div>
+								<div class="stack">
+									<label class="field">
+										<span>Ergebnis</span>
+										<select name="p.result.kind" bind:value={resultKind}>
+											{#each resultKinds as k (k)}
+												<option value={k}>{RESULT_LABEL[k]}</option>
+											{/each}
+										</select>
+									</label>
+									{#if resultKind === 'fixed'}
+										<label class="field">
+											<span>Welche Zahlen? (z. B. 10)</span>
+											<input name="p.result.fixed" maxlength="200" />
+										</label>
+									{/if}
+								</div>
+							</div>
+							{#if resultKind !== 'any' && gaps.every((g) => g === 'result')}
+								<p class="muted small">
+									Tipp: Für Ergänzungsaufgaben (z. B. 7 + □ = 10) oben bei „Was ist gesucht?“ die 2.
+									Zahl wählen.
+								</p>
+							{/if}
+							<label class="row check"
+								><input type="checkbox" name="p.allowZero" /> Auch die Null als Zahl oder Ergebnis erlauben</label
+							>
+						{:else}
+							<div class="grid-2">
+								<label class="field">
+									<span>Faktor von</span>
+									<input
+										name="p.factorFrom"
+										type="number"
+										min="0"
+										max="20"
+										bind:value={factorFrom}
+									/>
+								</label>
+								<label class="field">
+									<span>Faktor bis</span>
+									<input name="p.factorTo" type="number" min="0" max="20" bind:value={factorTo} />
+								</label>
+							</div>
+							{#if op !== ':'}
+								<label class="field">
+									<span>Schreibweise</span>
+									<select name="p.orientation">
+										<option value="kxn">3 · 5 (Reihe hinten)</option>
+										<option value="nxk">5 · 3 (Reihe vorne)</option>
+										<option value="both">beides (Tauschaufgaben)</option>
+									</select>
+								</label>
+							{/if}
+						{/if}
+						<p>
+							<button type="button" class="linklike" onclick={startManual}
+								>Stattdessen Aufgaben selbst festlegen …</button
+							>
+						</p>
+					</div>
+				</details>
+			{/if}
 
 			{#if form?.error && form.where === 'preview'}<p class="error" role="alert">
 					{form.error}
@@ -507,9 +707,14 @@
 			<h2>Aufgaben selbst festlegen</h2>
 			<p class="muted">
 				Trage die Aufgaben ein. Wenn du mehr brauchst, füge mit „+ Aufgabe“ weitere Zeilen hinzu.
-				Leere Zeilen werden ignoriert. Das Ergebnis wird automatisch ausgerechnet.
+				Leere Zeilen werden ignoriert.
+				{#if rowKind === 'blitz'}
+					Mit „Kopieren“ entsteht dieselbe Menge noch einmal in einer anderen Darstellung.
+				{:else}
+					Das Ergebnis wird automatisch ausgerechnet.
+				{/if}
 			</p>
-			<p class="muted small">
+			<p class="muted small" hidden={rowKind === 'blitz'}>
 				Vorgaben aus dem Assistenten: {OP_WORD[op]}, gesucht: {gaps.length
 					? gaps.map((g) => GAP_WORD[g]).join(' / ')
 					: 'Ergebnis'}{addSub && decompose !== 'none'
@@ -537,6 +742,9 @@
 			<input type="hidden" name="tags" value={(preview?.tags ?? []).join(', ')} />
 			{#if mode === 'generate'}<input type="hidden" name="rounds" value={rounds} />{/if}
 
+			{#if mode === 'generate' && preview?.params.op === 'blitz'}
+				<input type="hidden" name="s.flashTime" value={preview.params.flashTime as number} />
+			{/if}
 			{#if preview?.warnings.length}
 				<div class="notice" role="status">
 					{#each preview.warnings as w (w)}<p>{w}</p>{/each}
@@ -546,21 +754,39 @@
 			<div class="table-wrap">
 				<table>
 					<thead>
-						<tr>
-							<th>Nehmen</th><th>Zahl 1</th><th></th><th>Zahl 2</th><th>Gesucht</th><th>Antwort</th
-							>{#if extraColumn !== 'none'}<th>{extraHeader}</th>{/if}<th>Eigene Hilfe</th
-							>{#if mode === 'manual'}<th></th>{/if}
-						</tr>
+						{#if rowKind === 'blitz'}
+							<tr>
+								<th>Nehmen</th><th>Menge</th><th>Darstellung</th><th>Bild</th
+								>{#if mode === 'manual'}<th></th>{/if}
+							</tr>
+						{:else}
+							<tr>
+								<th>Nehmen</th><th>Zahl 1</th><th></th><th>Zahl 2</th><th>Gesucht</th><th
+									>Antwort</th
+								>{#if extraColumn !== 'none'}<th>{extraHeader}</th>{/if}<th>Eigene Hilfe</th
+								>{#if mode === 'manual'}<th></th>{/if}
+							</tr>
+						{/if}
 					</thead>
 					<tbody>
 						{#each items as it (previewId + '-' + it.id)}
-							<DraftRow
-								index={it.id}
-								draft={it.draft}
-								{extraColumn}
-								onstate={setState}
-								onremove={mode === 'manual' ? () => remove(it.id) : undefined}
-							/>
+							{#if it.kind === 'blitz'}
+								<BlitzDraftRow
+									index={it.id}
+									draft={it.draft}
+									onstate={setState}
+									oncopy={(n, d) => copyRow(it.id, n, d)}
+									onremove={mode === 'manual' ? () => remove(it.id) : undefined}
+								/>
+							{:else}
+								<DraftRow
+									index={it.id}
+									draft={it.draft}
+									{extraColumn}
+									onstate={setState}
+									onremove={mode === 'manual' ? () => remove(it.id) : undefined}
+								/>
+							{/if}
 						{/each}
 					</tbody>
 				</table>
@@ -607,7 +833,8 @@
 				<SettingsEditor
 					level="set"
 					layer={setDefaults}
-					exclude={['rounds']}
+					exclude={rowKind === 'blitz' ? ['rounds', 'flashTime'] : ['rounds']}
+					kind={rowKind}
 					title="Einstellungen für dieses Set"
 				/>
 				<label class="row check">
@@ -713,5 +940,19 @@
 	}
 	.preview {
 		margin-top: var(--space-4);
+	}
+	.samples {
+		list-style: none;
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-4);
+		margin: var(--space-2) 0;
+		padding: 0;
+	}
+	.samples li {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-1);
 	}
 </style>

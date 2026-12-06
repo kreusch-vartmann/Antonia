@@ -13,4 +13,8 @@
 	Die neuen Aufgaben werden am Ende des Sets „{data.set.name}“ angehängt.
 </p>
 
-<SetWizard target={{ kind: 'add', setId: data.set.id, setName: data.set.name }} {form} />
+<SetWizard
+	target={{ kind: 'add', setId: data.set.id, setName: data.set.name }}
+	{form}
+	initialOp={data.kind === 'blitz' ? 'blitz' : undefined}
+/>

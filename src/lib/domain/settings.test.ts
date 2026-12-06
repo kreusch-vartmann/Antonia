@@ -4,6 +4,7 @@ import {
 	displaySettings,
 	SETTING_META,
 	formatSettingValue,
+	irrelevantKeys,
 	keysForLevel,
 	layerFromForm,
 	resolveSettings,
@@ -109,6 +110,36 @@ describe('settings inheritance', () => {
 		expect(formatSettingValue('hintAfter', 0)).toBe('Kein Tipp');
 		expect(formatSettingValue('taskTimeLimit', 0)).toBe('Keine Begrenzung');
 		expect(formatSettingValue('taskTimeLimit', 25)).toBe('25 Sekunden');
+	});
+});
+
+describe('display time for quick recognition', () => {
+	it('can be set by the set and overridden by the child, not by the assignment', () => {
+		const r = resolveSettings({
+			set: { flashTime: 1000 },
+			assignment: { flashTime: 9000 }
+		});
+		expect(r.values.flashTime).toBe(1000);
+		const child = resolveSettings({ set: { flashTime: 1000 }, student: { flashTime: 4000 } });
+		expect(child.values.flashTime).toBe(4000);
+		expect(child.sources.flashTime).toBe('student');
+		expect(DEFAULT_SETTINGS.flashTime).toBe(2000);
+	});
+	it('is read from forms and written in words', () => {
+		const f = new FormData();
+		f.set('s.flashTime', '1500');
+		expect(layerFromForm(f)).toEqual({ flashTime: 1500 });
+		expect(formatSettingValue('flashTime', 1500)).toBe('1,5 Sekunden');
+		expect(formatSettingValue('flashTime', 1000)).toBe('1 Sekunde');
+		expect(formatSettingValue('flashTime', 2000)).toBe('2 Sekunden');
+	});
+	it('is left out for pure calculation sets, the hint settings for pure quick recognition sets', () => {
+		expect(irrelevantKeys('arithmetic')).toEqual(['flashTime']);
+		expect(irrelevantKeys('blitz')).toEqual(
+			expect.arrayContaining(['hintAfter', 'solutionAfter', 'taskTimeLimit', 'onTimeout'])
+		);
+		expect(irrelevantKeys('blitz')).not.toContain('flashTime');
+		expect(irrelevantKeys('mixed')).toEqual([]);
 	});
 });
 

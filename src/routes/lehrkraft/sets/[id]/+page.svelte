@@ -3,6 +3,7 @@
 	import SettingsEditor from '#lib/components/SettingsEditor.svelte';
 	import ModePicker from '#lib/components/ModePicker.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
+	import QuantityVisual from '#lib/components/visual/QuantityVisual.svelte';
 	import { sectionsByClass } from '#lib/domain/groups.ts';
 	import { MODE_LABEL } from '#lib/domain/modes.ts';
 	import { resolveSettings } from '#lib/domain/settings.ts';
@@ -43,6 +44,7 @@
 				layer={data.set.settings}
 				inherited={setResolved.values}
 				inheritedSources={setResolved.sources}
+				kind={data.kind}
 				title="Einstellungen für dieses Set"
 			/>
 		{/key}
@@ -81,7 +83,11 @@
 					<div class="spread">
 						<span>
 							<a href="/lehrkraft/sets/{data.set.id}/aufgabe/{item.taskId}">{item.label}</a>
-							<span class="muted small">→ {item.answer}</span>
+							{#if item.quantity}
+								<QuantityVisual n={item.quantity.n} display={item.quantity.display} size="small" />
+							{:else}
+								<span class="muted small">→ {item.answer}</span>
+							{/if}
 							{#if item.decompose}
 								<span class="tag"
 									>Zerlegung: {item.decompose === 'equation' ? 'neue Gleichung' : 'Kästchen'}</span

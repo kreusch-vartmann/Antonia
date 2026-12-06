@@ -312,7 +312,7 @@ export const answerEvent = pgTable(
 		taskSnapshot: jsonb('task_snapshot').$type<TaskContent>().notNull(),
 		family: text('family'),
 		seq: integer('seq').notNull(),
-		kind: text('kind').$type<'answer' | 'timeout'>().notNull(),
+		kind: text('kind').$type<'answer' | 'timeout' | 'unknown'>().notNull(),
 		given: text('given'),
 		correct: boolean('correct').notNull(),
 		/** Attempt number within this presentation (1 = first try). */

@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import TaskFields from '#lib/components/TaskFields.svelte';
+	import BlitzFields from '#lib/components/BlitzFields.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -34,7 +35,11 @@
 	class="stack"
 >
 	{#key data.task?.id + '/' + data.task?.updatedAt}
-		<TaskFields content={data.task?.content} />
+		{#if data.task?.content.format === 'blitz'}
+			<BlitzFields content={data.task.content} />
+		{:else}
+			<TaskFields content={data.task?.content} />
+		{/if}
 	{/key}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 	<div class="row">

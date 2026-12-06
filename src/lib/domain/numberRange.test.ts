@@ -31,6 +31,12 @@ describe('number range of a set', () => {
 		expect(classifySet([t(3, '*', 5), t(2, '+', 5)])).toBe('mixed');
 		expect(classifySet([{ format: 'arithmetic', text: 'Wie viele?', answer: 3 }])).toBe('other');
 	});
+	it('recognises quick recognition sets', () => {
+		const b = { format: 'blitz', n: 4, display: 'dice' } as const;
+		expect(classifySet([b, b])).toBe('blitz');
+		expect(classifySet([b, t(2, '+', 3)])).toBe('mixed');
+		expect(RANGE_ORDER[0]).toBe('blitz');
+	});
 
 	it('detects ten and hundred transitions', () => {
 		expect(crossesTen(8, '+', 7)).toBe(true);

@@ -105,7 +105,7 @@ export function summarize(events: EventRow[]) {
 	}
 	const patterns = new Map<string, number>();
 	for (const e of events) {
-		if (!e.correct && e.kind === 'answer') {
+		if (!e.correct && (e.kind === 'answer' || e.kind === 'unknown')) {
 			const label = formatOf(e.taskSnapshot).label1(e.taskSnapshot);
 			const t = taskStats.get(label);
 			if (t) t.errors++;
@@ -290,7 +290,11 @@ export async function exportCsv(db: Db, teacherId: string, studentIds: string[],
 				e.ms != null ? (e.ms / 1000).toFixed(1).replace('.', ',') : '',
 				e.family,
 				e.errorPattern,
-				e.kind === 'timeout' ? 'Zeit abgelaufen' : 'Antwort'
+				e.kind === 'timeout'
+					? 'Zeit abgelaufen'
+					: e.kind === 'unknown'
+						? 'Weiß nicht (?)'
+						: 'Antwort'
 			]
 				.map(csvCell)
 				.join(';')

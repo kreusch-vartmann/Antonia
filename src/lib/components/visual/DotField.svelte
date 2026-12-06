@@ -14,9 +14,11 @@
 		b: number;
 		op: '+' | '-';
 		display?: DisplaySettings;
+		/** Enlarges the picture (quick recognition). */
+		scale?: number;
 	}
 
-	let { a, b, op, display = displaySettings({}) }: Props = $props();
+	let { a, b, op, display = displaySettings({}), scale = 1 }: Props = $props();
 
 	const gap = 24;
 	const r = 9;
@@ -51,8 +53,9 @@
 	<!-- width/height are set explicitly: Safari collapses a viewBox-only SVG in a flex container -->
 	<svg
 		viewBox="0 0 {w} {h}"
-		width={w}
-		height={h}
+		width={Math.round(w * scale)}
+		height={Math.round(h * scale)}
+		style:max-width={scale > 1 ? '100%' : undefined}
 		class="field field-{cells.length}"
 		role="img"
 		aria-label={label}
@@ -85,6 +88,7 @@
 <style>
 	.visual {
 		flex: 1 1 100%;
+		min-width: 0;
 		display: flex;
 		justify-content: center;
 	}

@@ -1,6 +1,8 @@
 # Antonia – Arbeitsplan „Blitzblick“ (strukturierte Mengen schnell erkennen)
 
-> **Stand: geplant, noch nicht umgesetzt.**
+> **Stand: umgesetzt.** Abweichungen vom Plan: Das Fingerbild der 9 folgt der Regel „Daumen
+> zuerst“ (Zeile in `FINGER_PATTERNS`). Die Engine liefert das Bild erst in den Phasen „Anzeige“
+> und „Wiederholung“ (nie vorher). Alle Phasen in einem Zug umgesetzt.
 
 Dieser Plan ist so geschrieben, dass er **Schritt für Schritt von oben nach unten** abgearbeitet
 werden kann. Jeder Schritt nennt Dateien, Änderungen, Tests und ein Abnahmekriterium. Wenn etwas

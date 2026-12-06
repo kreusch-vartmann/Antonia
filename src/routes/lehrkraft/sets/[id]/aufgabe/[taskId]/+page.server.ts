@@ -11,7 +11,7 @@ import {
 } from '#lib/server/services/sets.ts';
 import { createTasks, getTask, taskUsage, updateTask } from '#lib/server/services/tasks.ts';
 import { guarded, isUuid } from '#lib/server/forms.ts';
-import { arithmeticFromForm } from '#lib/server/taskForm.ts';
+import { taskFromForm } from '#lib/server/taskForm.ts';
 
 /** `/lehrkraft/sets/<set>/aufgabe/neu` creates a task, any other id edits one. */
 async function loadSetAndTask(teacherId: string, setId: string, taskId: string) {
@@ -42,7 +42,7 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const { set, task } = await loadSetAndTask(teacherId, event.params.id, event.params.taskId);
 		const res = await guarded(async () => {
-			const content = arithmeticFromForm(form);
+			const content = taskFromForm(form);
 			if (!task) {
 				const [id] = await createTasks(db(), teacherId, [{ content }]);
 				await addItems(db(), teacherId, set.id, [id]);

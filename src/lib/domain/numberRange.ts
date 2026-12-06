@@ -3,9 +3,11 @@
  * so that sets can be listed in the order they are taught.
  */
 import type { TaskContent } from './formats/types';
+import type { ContentKind } from './settings';
 import { computeResult } from './formats/arithmetic';
 
 export type RangeKey =
+	| 'blitz'
 	| 'zr6'
 	| 'zr10'
 	| 'zr20-without'
@@ -22,6 +24,7 @@ export type RangeKey =
 	| 'empty';
 
 export const RANGE_ORDER: RangeKey[] = [
+	'blitz',
 	'zr6',
 	'zr10',
 	'zr20-without',
@@ -39,6 +42,7 @@ export const RANGE_ORDER: RangeKey[] = [
 ];
 
 export const RANGE_LABEL: Record<RangeKey, string> = {
+	blitz: 'Blitzblick',
 	zr6: 'Zahlenraum bis 6',
 	zr10: 'Zahlenraum bis 10',
 	'zr20-without': 'Zahlenraum bis 20 ohne Zehnerübergang',
@@ -67,7 +71,10 @@ export function crossesHundred(a: number, op: '+' | '-', b: number): boolean {
 
 export function classifySet(contents: TaskContent[]): RangeKey {
 	if (contents.length === 0) return 'empty';
-	const exprs = contents.flatMap((c) => (c.expr ? [c.expr] : []));
+	const blitz = contents.filter((c) => c.format === 'blitz').length;
+	if (blitz === contents.length) return 'blitz';
+	if (blitz > 0) return 'mixed';
+	const exprs = contents.flatMap((c) => (c.format === 'arithmetic' && c.expr ? [c.expr] : []));
 	if (exprs.length === 0) return 'other';
 
 	const ops = new Set(exprs.map((e) => e.op));
@@ -92,4 +99,11 @@ export function classifySet(contents: TaskContent[]): RangeKey {
 	if (max <= 100) return tens ? 'zr100-with' : 'zr100-without';
 	if (max <= 1000) return tens || hundreds ? 'zr1000-with' : 'zr1000-without';
 	return 'other';
+}
+
+/** Do the tasks of a set have only one kind (calculations or quick recognition) or both? */
+export function contentKind(contents: TaskContent[]): ContentKind {
+	const blitz = contents.filter((c) => c.format === 'blitz').length;
+	if (blitz === 0) return 'arithmetic';
+	return blitz === contents.length ? 'blitz' : 'mixed';
 }

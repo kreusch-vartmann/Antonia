@@ -8,14 +8,19 @@
 		b: number;
 		op: '+' | '-';
 		display?: DisplaySettings;
+		/** Leave a gap after the fifth single cube (quick recognition). */
+		groupFive?: boolean;
+		/** Enlarges the picture (quick recognition). */
+		scale?: number;
 	}
 
-	let { a, b, op, display = displaySettings({}) }: Props = $props();
+	let { a, b, op, display = displaySettings({}), groupFive = false, scale = 1 }: Props = $props();
 
 	const cube = 16;
 	const rodW = 160;
 	const rodGap = 6;
 	const cubeGap = 4;
+	const fiveGap = 10;
 	const groupGap = 28;
 	const pad = 8;
 	const over = 6;
@@ -27,11 +32,14 @@
 	const stroke = $derived(place ? '#00000066' : WOOD.stroke);
 	const strike = $derived(place ? STRIKE_BLACK : STRIKE_RED);
 
+	const cubeX = (ci: number) => ci * (cube + cubeGap) + (groupFive && ci >= 5 ? fiveGap : 0);
+
 	const layout = $derived.by(() => {
 		let x = pad;
 		let height = 0;
 		const out = groups.map((g) => {
-			const cubesW = g.cubes.length * (cube + cubeGap);
+			const cubesW =
+				g.cubes.length * (cube + cubeGap) + (groupFive && g.cubes.length > 5 ? fiveGap : 0);
 			const width = Math.max(g.rods.length ? rodW : 0, cubesW, cube);
 			const rodsH = g.rods.length * (cube + rodGap);
 			const gh = rodsH + (g.cubes.length ? cube : 0);
@@ -47,8 +55,9 @@
 <div class="visual">
 	<svg
 		viewBox="0 0 {layout.width} {layout.height}"
-		width={layout.width}
-		height={layout.height}
+		width={Math.round(layout.width * scale)}
+		height={Math.round(layout.height * scale)}
+		style:max-width={scale > 1 ? '100%' : undefined}
 		class="dienes"
 		role="img"
 		aria-label="Zehnerstangen und Einerwürfel"
@@ -81,15 +90,15 @@
 				{/each}
 			{/each}
 			{#each item.g.cubes.keys() as ci (ci)}
-				{@const x = item.x + ci * (cube + cubeGap)}
+				{@const x = item.x + cubeX(ci)}
 				{@const y = pad + item.rodsH}
 				<rect {x} {y} width={cube} height={cube} rx="2" fill={cubeFill} {stroke} />
 				<rect x={x + 1} y={y + 1} width={cube - 2} height="4" fill="#fff" opacity="0.35" />
 			{/each}
 			{#each runs(item.g.cubes) as [from, to] (from)}
 				<line
-					x1={item.x + from * (cube + cubeGap) - over}
-					x2={item.x + to * (cube + cubeGap) + cube + over}
+					x1={item.x + cubeX(from) - over}
+					x2={item.x + cubeX(to) + cube + over}
 					y1={pad + item.rodsH + cube / 2}
 					y2={pad + item.rodsH + cube / 2}
 					stroke={strike}
@@ -104,6 +113,7 @@
 <style>
 	.visual {
 		flex: 1 1 100%;
+		min-width: 0;
 		display: flex;
 		justify-content: center;
 	}

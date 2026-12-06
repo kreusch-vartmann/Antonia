@@ -6,10 +6,10 @@
  * The state is JSON-serialisable so the server can keep it in Redis.
  */
 import { formatOf } from '../formats';
-import type { Hint, Presentation, TaskContent } from '../formats/types';
+import type { Hint, HintVisual, Presentation, TaskContent } from '../formats/types';
 import { isFlawlessMode, type RunMode } from '../modes';
 import { rng, shuffle } from '../random';
-import { TASK_LEVEL_KEYS, type Settings } from '../settings';
+import { DEFAULT_SETTINGS, TASK_LEVEL_KEYS, type Settings } from '../settings';
 
 export type TaskSettings = Pick<
 	Settings,
@@ -46,6 +46,10 @@ interface Current {
 	choices?: number[];
 	disabledChoices: number[];
 	shownAt: number;
+	/** Quick recognition: when the child tapped "Zeigen" (server time). */
+	flashedAt?: number;
+	/** Quick recognition: after a mistake or "?" the picture stays until the child goes on. */
+	revealed?: boolean;
 }
 
 export interface RunState {
@@ -83,7 +87,8 @@ export interface AnswerEventDraft {
 	round: number;
 	step: number;
 	steps: number;
-	kind: 'answer' | 'timeout';
+	/** `unknown`: the child tapped the question mark (quick recognition). */
+	kind: 'answer' | 'timeout' | 'unknown';
 	given: string | null;
 	correct: boolean;
 	attempt: number;
@@ -95,7 +100,7 @@ export interface AnswerEventDraft {
 }
 
 export interface Feedback {
-	outcome: 'correct' | 'wrong' | 'timeout' | 'ignored';
+	outcome: 'correct' | 'wrong' | 'timeout' | 'ignored' | 'shown';
 	/** Solved after the solution had been shown. */
 	afterSolution?: boolean;
 	/** Solved on the very first try. */
@@ -126,14 +131,32 @@ export interface CurrentView {
 	/** Current step and number of steps (more than one for decomposed tasks). */
 	step: number;
 	steps: number;
+	/** Quick recognition: the picture and where the child is in the task. */
+	flash?: FlashView;
+}
+
+export interface FlashView {
+	/** Only while the picture is visible (the number is never sent before). */
+	visual: Extract<HintVisual, { kind: 'quantity' }> | null;
+	/**
+	 * `ready`: waiting for "Zeigen", `flash`: the picture is visible, `answer`: the picture is gone,
+	 * `revealed`: after a mistake the picture stays until the child goes on.
+	 */
+	phase: 'ready' | 'flash' | 'answer' | 'revealed';
+	flashMs: number;
+	/** Remaining display time in phase `flash` (for a reload in the middle of it). */
+	remainingMs: number;
 }
 
 /** The task that ended a flawless race, with its solution and picture. */
 export interface FailedTaskView {
 	/** The whole task with all answers filled in, e.g. "37 + 3 = 40". */
 	solved: string;
-	solution: string;
+	/** Null for quick recognition: the number is not given away. */
+	solution: string | null;
 	visual: Hint['visual'] | null;
+	/** Quick recognition: show only the picture. */
+	flash?: true;
 }
 
 export interface RunView {
@@ -288,14 +311,51 @@ function finish(state: RunState, now: number, status: RunStatus) {
 	mark(state, now);
 }
 
+/** The picture of a quick recognition task, or null for any other task. */
+function flashOf(def: RunTaskDef) {
+	const fmt = formatOf(def.content);
+	return fmt.flash ? fmt.flash(def.content) : null;
+}
+
+function flashMs(state: RunState): number {
+	return state.settings.flashTime ?? DEFAULT_SETTINGS.flashTime;
+}
+
+/** The child may answer (or tap "?") once the picture is gone; a little tolerance for lag. */
+function canAnswerFlash(state: RunState, cur: Current, now: number): boolean {
+	return (
+		cur.flashedAt !== undefined && !cur.revealed && now - cur.flashedAt >= flashMs(state) - 300
+	);
+}
+
 function fail(state: RunState, cur: Current, now: number) {
-	if (state.mode === 'flawless') state.failedTaskId = cur.taskId;
+	// quick recognition always shows the picture after a failure, also in the race against the best time
+	if (state.mode === 'flawless' || flashOf(state.tasks[cur.taskId]))
+		state.failedTaskId = cur.taskId;
 	finish(state, now, 'failed');
+}
+
+/** A wrong answer or "?" in quick recognition: no hints, the picture stays until the child goes on. */
+function missFlash(
+	state: RunState,
+	cur: Current,
+	now: number,
+	event: AnswerEventDraft
+): StepResult {
+	if (isFlawlessMode(state.mode)) {
+		fail(state, cur, now);
+		return { state, feedback: { outcome: 'wrong', failed: true }, events: [event] };
+	}
+	cur.wrong += 1;
+	cur.revealed = true;
+	return { state, feedback: { outcome: 'wrong' }, events: [event] };
 }
 
 function failedTask(state: RunState): FailedTaskView | null {
 	const def = state.failedTaskId ? state.tasks[state.failedTaskId] : undefined;
 	if (state.status !== 'failed' || !def) return null;
+	const flash = flashOf(def);
+	if (flash) return { solved: '', solution: null, visual: flash, flash: true };
 	const fmt = formatOf(def.content);
 	const last = fmt.steps(def.content) - 1;
 	return {
@@ -371,6 +431,10 @@ export function answer(
 	}
 	const def = state.tasks[cur.taskId];
 	const fmt = formatOf(def.content);
+	const flash = flashOf(def);
+	if (flash && !canAnswerFlash(state, cur, now)) {
+		return { state, feedback: { outcome: 'ignored' }, events: [] };
+	}
 	const value = input.value.trim().slice(0, 12);
 	if (cur.choices && cur.disabledChoices.includes(Number(value))) {
 		return { state, feedback: { outcome: 'ignored' }, events: [] };
@@ -405,7 +469,9 @@ export function answer(
 		const firstTry = cur.presentation === 1 && cur.wrong === 0 && cur.timeouts === 0;
 		if (firstTry) state.firstTry += 1;
 		state.done += 1;
+		// quick recognition tasks are repeated by "go on", not by this rule
 		const needsRepeat =
+			!flash &&
 			state.settings.repeatWrong &&
 			(cur.wrong > 0 || cur.solutionShown || cur.timeouts > 0) &&
 			(state.requeues[cur.taskId] ?? 0) < 1;
@@ -419,6 +485,8 @@ export function answer(
 		advance(state, now);
 		return { state, feedback: { outcome: 'correct', afterSolution, firstTry }, events: [event] };
 	}
+
+	if (flash) return missFlash(state, cur, now, event);
 
 	if (isFlawlessMode(state.mode)) {
 		fail(state, cur, now);
@@ -437,7 +505,8 @@ export function timeout(state: RunState, input: { key: string }, now: number): S
 		return { state, feedback: { outcome: 'ignored' }, events: [] };
 	}
 	const def = state.tasks[cur.taskId];
-	if (def.settings.taskTimeLimit <= 0 || cur.solutionShown) {
+	// the child has as much time as needed to answer a quick recognition task
+	if (flashOf(def) || def.settings.taskTimeLimit <= 0 || cur.solutionShown) {
 		return { state, feedback: { outcome: 'ignored' }, events: [] };
 	}
 	// Reject early timeouts (client clock tricks); allow 1s tolerance.
@@ -475,6 +544,57 @@ export function timeout(state: RunState, input: { key: string }, now: number): S
 	return { state, feedback: { outcome: 'timeout' }, events: [event] };
 }
 
+/** Quick recognition: the child taps "Zeigen"; from now on the picture is visible for the display time. */
+export function show(state: RunState, input: { key: string }, now: number): StepResult {
+	if (tick(state, now)) return { state, feedback: { outcome: 'ignored' }, events: [] };
+	const cur = state.current;
+	if (state.status !== 'running' || !cur || input.key !== currentKey(cur)) {
+		return { state, feedback: { outcome: 'ignored' }, events: [] };
+	}
+	if (!flashOf(state.tasks[cur.taskId]) || cur.flashedAt !== undefined || cur.revealed) {
+		return { state, feedback: { outcome: 'ignored' }, events: [] };
+	}
+	cur.flashedAt = now;
+	return { state, feedback: { outcome: 'shown' }, events: [] };
+}
+
+/** Quick recognition: the child does not know the number ("?"); counts like a wrong answer. */
+export function unknown(state: RunState, input: { key: string }, now: number): StepResult {
+	if (tick(state, now)) return { state, feedback: { outcome: 'ignored' }, events: [] };
+	const cur = state.current;
+	if (state.status !== 'running' || !cur || input.key !== currentKey(cur)) {
+		return { state, feedback: { outcome: 'ignored' }, events: [] };
+	}
+	if (!flashOf(state.tasks[cur.taskId]) || !canAnswerFlash(state, cur, now)) {
+		return { state, feedback: { outcome: 'ignored' }, events: [] };
+	}
+	const event: AnswerEventDraft = {
+		...eventBase(state, cur),
+		kind: 'unknown',
+		given: null,
+		correct: false,
+		ms: Math.max(0, now - cur.flashedAt! - flashMs(state)),
+		errorPattern: null
+	};
+	return missFlash(state, cur, now, event);
+}
+
+/**
+ * Quick recognition: the child has looked at the picture again and goes on. The task is repeated
+ * later, at the end of the queue, until it is solved.
+ */
+export function proceed(state: RunState, input: { key: string }, now: number): StepResult {
+	if (tick(state, now)) return { state, feedback: { outcome: 'ignored' }, events: [] };
+	const cur = state.current;
+	if (state.status !== 'running' || !cur || input.key !== currentKey(cur) || !cur.revealed) {
+		return { state, feedback: { outcome: 'ignored' }, events: [] };
+	}
+	state.requeues[cur.taskId] = (state.requeues[cur.taskId] ?? 0) + 1;
+	state.queue.push(cur.taskId);
+	advance(state, now);
+	return { state, feedback: { outcome: 'ignored' }, events: [] };
+}
+
 export function abort(state: RunState, now: number): RunState {
 	if (state.status === 'running') finish(state, now, 'aborted');
 	return state;
@@ -496,6 +616,26 @@ export function result(state: RunState): RunResult | null {
 	};
 }
 
+function flashView(
+	state: RunState,
+	cur: Current,
+	visual: NonNullable<FlashView['visual']>,
+	now: number
+): FlashView {
+	const ms = flashMs(state);
+	const elapsed = cur.flashedAt === undefined ? 0 : now - cur.flashedAt;
+	let phase: FlashView['phase'] = 'answer';
+	if (cur.flashedAt === undefined) phase = 'ready';
+	else if (cur.revealed) phase = 'revealed';
+	else if (elapsed < ms) phase = 'flash';
+	return {
+		visual: phase === 'flash' || phase === 'revealed' ? visual : null,
+		phase,
+		flashMs: ms,
+		remainingMs: phase === 'flash' ? ms - elapsed : 0
+	};
+}
+
 export function view(state: RunState, now: number): RunView {
 	const cur = state.current;
 	let current: CurrentView | null = null;
@@ -503,6 +643,7 @@ export function view(state: RunState, now: number): RunView {
 		const def = state.tasks[cur.taskId];
 		const fmt = formatOf(def.content);
 		const step = cur.step ?? 0;
+		const flash = flashOf(def);
 		current = {
 			key: currentKey(cur),
 			presentation: {
@@ -514,10 +655,11 @@ export function view(state: RunState, now: number): RunView {
 			hint: cur.hintShown || cur.solutionShown ? fmt.hint(def.content, step) : null,
 			solution: cur.solutionShown ? fmt.solution(def.content, step) : null,
 			disabledChoices: cur.disabledChoices,
-			taskTimeLimit: cur.solutionShown ? 0 : def.settings.taskTimeLimit,
+			taskTimeLimit: cur.solutionShown || flash ? 0 : def.settings.taskTimeLimit,
 			shownElapsedMs: Math.max(0, now - cur.shownAt),
 			step,
-			steps: fmt.steps(def.content)
+			steps: fmt.steps(def.content),
+			flash: flash ? flashView(state, cur, flash, now) : undefined
 		};
 	}
 	return {

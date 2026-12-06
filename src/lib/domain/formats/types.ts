@@ -31,8 +31,19 @@ export interface ArithmeticContent {
 	withRemainder?: boolean;
 }
 
+export const QUANTITY_DISPLAYS = ['dots', 'dienes', 'fingers', 'dice'] as const;
+export type QuantityDisplay = (typeof QUANTITY_DISPLAYS)[number];
+
+/** Quick recognition ("Blitzblick"): a structured quantity that is shown briefly. */
+export interface BlitzContent {
+	format: 'blitz';
+	/** The quantity shown, 1 to 100. */
+	n: number;
+	display: QuantityDisplay;
+}
+
 /** Union of all task contents. New formats extend this union. */
-export type TaskContent = ArithmeticContent;
+export type TaskContent = ArithmeticContent | BlitzContent;
 
 export type TaskOrigin =
 	{ kind: 'manual' } | { kind: 'generator'; generator: string; params: Record<string, unknown> };
@@ -40,7 +51,9 @@ export type TaskOrigin =
 export type HintVisual =
 	| { kind: 'dots'; rows: number; cols: number }
 	/** Plus/minus up to 100: dot field or base-ten material, chosen by the display settings. */
-	| { kind: 'field'; a: number; b: number; op: '+' | '-' };
+	| { kind: 'field'; a: number; b: number; op: '+' | '-' }
+	/** Quick recognition: a quantity as dots, base-ten material, fingers or dice. */
+	| { kind: 'quantity'; n: number; display: QuantityDisplay };
 
 export interface Hint {
 	/** An empty text means "no text": the picture speaks for itself. */
@@ -112,4 +125,6 @@ export interface TaskFormat<C extends TaskContent = TaskContent> {
 	errorPattern(content: C, given: string, step?: number): string | null;
 	/** Grouping for analytics, e.g. "1x1 Kernaufgabe". */
 	family(content: C): string;
+	/** Formats whose picture is shown only briefly (quick recognition). */
+	flash?(content: C): Extract<HintVisual, { kind: 'quantity' }>;
 }

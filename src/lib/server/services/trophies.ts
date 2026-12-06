@@ -72,8 +72,8 @@ export async function trophyDetail(db: Db, studentId: string, trophyId: string) 
 			};
 			tasks.set(key, task);
 		}
-		if (e.kind === 'answer' && !e.correct && e.given) {
-			task.wrong.push(e.given);
+		if ((e.kind === 'answer' || e.kind === 'unknown') && !e.correct) {
+			task.wrong.push(e.given ?? '?');
 			task.hint ??= formatOf(e.taskSnapshot).hint(e.taskSnapshot);
 		}
 	}

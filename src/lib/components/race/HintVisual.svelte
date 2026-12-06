@@ -3,6 +3,7 @@
 	import { displaySettings, type DisplaySettings } from '#lib/domain/settings.ts';
 	import DotField from '../visual/DotField.svelte';
 	import DienesVisual from '../visual/DienesVisual.svelte';
+	import QuantityVisual from '../visual/QuantityVisual.svelte';
 
 	let { visual, display = displaySettings({}) }: { visual: HintVisual; display?: DisplaySettings } =
 		$props();
@@ -35,6 +36,8 @@
 				{/each}
 			{/each}
 		</svg>
+	{:else if visual.kind === 'quantity'}
+		<QuantityVisual n={visual.n} display={visual.display} settings={display} />
 	{:else if display.visualMaterial === 'dienes'}
 		<DienesVisual a={visual.a} b={visual.b} op={visual.op} {display} />
 	{:else}

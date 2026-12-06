@@ -148,7 +148,8 @@ test('child races and finishes', async ({ page }) => {
 	await expect(page.getByText('1 · 5 = 5', { exact: true })).toBeVisible();
 	await expect(page.getByText('2 · 5 = 10', { exact: true })).toBeVisible();
 	await expect(page.getByText('Deine falschen Antworten: 9')).toBeVisible();
-	await expect(page.getByText('Tipp:')).toBeVisible();
+	// the tip is a picture without text
+	await expect(page.getByRole('img', { name: '1 Reihen mit je 5 Punkten' })).toBeVisible();
 	await a11y(page);
 
 	// flawless race: a mistake ends it, the brain button shows the solution
@@ -175,9 +176,12 @@ test('teacher sees the evaluation', async ({ page }) => {
 	await page.getByRole('button', { name: 'Anmelden' }).click();
 	await expect(page.getByRole('heading', { name: /Hallo/ })).toBeVisible();
 	await page.goto('/lehrkraft/auswertung');
-	await page.getByRole('link', { name: 'Details' }).first().click();
+	await page
+		.getByRole('row', { name: /Testkind/ })
+		.getByRole('link', { name: 'Details' })
+		.click();
 	await expect(page.getByRole('heading', { name: /Lernstand: Testkind/ })).toBeVisible();
-	await expect(page.getByText('1·1 Kernaufgabe')).toBeVisible();
+	await expect(page.getByRole('cell', { name: '1·1 Kernaufgabe' })).toBeVisible();
 	if (shots) await page.screenshot({ path: `${shots}/08-report.png`, fullPage: true });
 	await a11y(page);
 	const csv = await page.request.get('/lehrkraft/auswertung/export');

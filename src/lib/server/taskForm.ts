@@ -1,4 +1,12 @@
-import type { ArithmeticContent, Gap, Op } from '#lib/domain/formats/types.ts';
+import type {
+	ArithmeticContent,
+	BlitzContent,
+	Gap,
+	Op,
+	QuantityDisplay,
+	TaskContent
+} from '#lib/domain/formats/types.ts';
+import { isQuantityDisplay } from '#lib/domain/quantity.ts';
 import { expectedAnswer } from '#lib/domain/formats/arithmetic.ts';
 import { ValidationError } from './services/accounts';
 
@@ -56,4 +64,19 @@ export function arithmeticFromForm(form: FormData, p = ''): ArithmeticContent {
 	const dec = String(g('decompose') ?? '');
 	const decompose = dec === 'boxes' || dec === 'equation' ? dec : undefined;
 	return { format: 'arithmetic', expr, text, answer, distractors, hint, decompose, withRemainder };
+}
+
+/** Reads a quick recognition task (quantity and display) from form fields. */
+export function blitzFromForm(form: FormData, p = ''): BlitzContent {
+	const n = intOrNull(form.get(`${p}n`));
+	const display = String(form.get(`${p}display`) ?? '');
+	if (n === null || Number.isNaN(n))
+		throw new ValidationError('Bitte die Menge angeben (1 bis 100).');
+	if (!isQuantityDisplay(display)) throw new ValidationError('Bitte eine Darstellung wählen.');
+	return { format: 'blitz', n, display: display as QuantityDisplay };
+}
+
+/** Reads a task of either format; forms without a `format` field are arithmetic tasks. */
+export function taskFromForm(form: FormData, p = ''): TaskContent {
+	return form.get(`${p}format`) === 'blitz' ? blitzFromForm(form, p) : arithmeticFromForm(form, p);
 }

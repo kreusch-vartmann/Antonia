@@ -556,6 +556,7 @@ export const ERROR_PATTERN_LABELS: Record<string, string> = {
 	neighbor: 'Nachbaraufgabe (eine Reihe daneben)',
 	opConfusion: 'Rechenart verwechselt',
 	offByOne: 'um 1 daneben (verzählt?)',
+	offByFive: 'um 5 daneben (Fünferstruktur?)',
 	offByTen: 'um 10 daneben (Zehner?)',
 	digitSwap: 'Zahlendreher',
 	remainderTooBig: 'Rest zu groß (nicht kleiner als der Teiler)'

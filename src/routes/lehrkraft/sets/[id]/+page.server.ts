@@ -17,6 +17,7 @@ import { DISPLAY_KEYS, layerFromForm } from '#lib/domain/settings.ts';
 import { updatePreferences } from '#lib/server/services/preferences.ts';
 import { cleanModes } from '#lib/domain/modes.ts';
 import { formatOf } from '#lib/domain/formats/index.ts';
+import { contentKind } from '#lib/domain/numberRange.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const teacherId = requireTeacher(event);
@@ -31,12 +32,17 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	return {
 		set,
+		kind: contentKind(items.map((i) => i.task.content)),
 		items: items.map((i) => ({
 			itemId: i.itemId,
 			taskId: i.task.id,
 			label: formatOf(i.task.content).label1(i.task.content),
-			answer: i.task.content.answer,
-			decompose: i.task.content.decompose ?? null
+			answer: i.task.content.format === 'arithmetic' ? i.task.content.answer : null,
+			decompose: i.task.content.format === 'arithmetic' ? (i.task.content.decompose ?? null) : null,
+			quantity:
+				i.task.content.format === 'blitz'
+					? { n: i.task.content.n, display: i.task.content.display }
+					: null
 		})),
 		assignments,
 		students,

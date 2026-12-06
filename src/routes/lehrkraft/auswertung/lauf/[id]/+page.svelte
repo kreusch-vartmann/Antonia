@@ -42,7 +42,13 @@
 				<tr class:ok={e.correct}>
 					<td class="num">{e.seq}</td>
 					<td>{e.label}{e.presentation > 1 ? ` (Wdh. ${e.presentation - 1})` : ''}</td>
-					<td>{e.kind === 'timeout' ? 'Zeit abgelaufen' : e.given}</td>
+					<td
+						>{e.kind === 'timeout'
+							? 'Zeit abgelaufen'
+							: e.kind === 'unknown'
+								? '? (weiß nicht)'
+								: e.given}</td
+					>
 					<td>{e.correct ? 'richtig' : `falsch (Lösung ${e.solution})`}</td>
 					<td class="num">{e.attempt}</td>
 					<td>{e.solutionShown ? 'Lösung gezeigt' : e.hintShown ? 'Tipp gezeigt' : '–'}</td>

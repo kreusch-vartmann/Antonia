@@ -3,8 +3,10 @@
 		DEFAULT_SETTINGS,
 		LAYER_FROM,
 		formatSettingValue,
+		irrelevantKeys,
 		SETTING_META,
 		keysForLevel,
+		type ContentKind,
 		type LayerName,
 		type SettingKey,
 		type Settings,
@@ -22,6 +24,8 @@
 		inheritedSources?: Record<SettingKey, LayerName>;
 		/** Settings that are edited elsewhere in the same form. */
 		exclude?: SettingKey[];
+		/** Kinds of tasks in the set: settings that do not apply to them are left out. */
+		kind?: ContentKind;
 		prefix?: string;
 		open?: boolean;
 		title?: string;
@@ -33,12 +37,15 @@
 		inherited = DEFAULT_SETTINGS,
 		inheritedSources,
 		exclude = [],
+		kind = 'mixed',
 		prefix = 's.',
 		open = false,
 		title = 'Einstellungen'
 	}: Props = $props();
 
-	const keys = $derived(keysForLevel(level).filter((k) => !exclude.includes(k)));
+	const keys = $derived(
+		keysForLevel(level).filter((k) => !exclude.includes(k) && !irrelevantKeys(kind).includes(k))
+	);
 
 	const groups = $derived.by(() => {
 		const g: Record<string, SettingKey[]> = {};

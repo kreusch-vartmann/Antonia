@@ -3,6 +3,7 @@ import type { Db } from '../db/types';
 import { schema } from '../db/types';
 import type { Kv } from '../kv/types';
 import {
+	DEFAULT_SETTINGS,
 	DISPLAY_KEYS,
 	displaySettings,
 	resolveSettings,
@@ -15,9 +16,12 @@ import {
 	answer,
 	createRun,
 	pickTaskSettings,
+	proceed,
 	result,
+	show,
 	tick,
 	timeout,
+	unknown,
 	view,
 	type AnswerEventDraft,
 	type Feedback,
@@ -69,7 +73,7 @@ function lastActive(s: StoredRun): number {
 
 export type ClientSettings = Pick<
 	Settings,
-	'readAloud' | 'sound' | 'calm' | 'largeText' | 'targetTime' | 'showTimer'
+	'readAloud' | 'sound' | 'calm' | 'largeText' | 'targetTime' | 'showTimer' | 'flashTime'
 > &
 	DisplaySettings;
 
@@ -110,6 +114,7 @@ function clientSettings(s: Settings): ClientSettings {
 		largeText: s.largeText,
 		targetTime: s.targetTime,
 		showTimer: s.showTimer,
+		flashTime: s.flashTime ?? DEFAULT_SETTINGS.flashTime,
 		// runs stored before these settings existed fall back to the defaults
 		...displaySettings(Object.fromEntries(DISPLAY_KEYS.map((k) => [k, s[k]])))
 	};
@@ -309,7 +314,7 @@ async function awardTrophy(db: Db, s: StoredRun, durationMs: number | null) {
 		.where(
 			and(
 				eq(answerEvent.runId, s.runId),
-				eq(answerEvent.kind, 'answer'),
+				inArray(answerEvent.kind, ['answer', 'unknown']),
 				eq(answerEvent.correct, false)
 			)
 		);
@@ -357,6 +362,9 @@ async function persistEnd(db: Db, kv: Kv, s: StoredRun) {
 export type RunAction =
 	| { type: 'answer'; key: string; value: string; ms: number | null; actionId?: string }
 	| { type: 'timeout'; key: string; actionId?: string }
+	| { type: 'show'; key: string; actionId?: string }
+	| { type: 'unknown'; key: string; actionId?: string }
+	| { type: 'proceed'; key: string; actionId?: string }
 	| { type: 'tick' }
 	| { type: 'abort'; actionId?: string };
 
@@ -381,6 +389,12 @@ export async function act(
 			({ feedback, events } = answer(s.engine, action, now));
 		} else if (action.type === 'timeout') {
 			({ feedback, events } = timeout(s.engine, action, now));
+		} else if (action.type === 'show') {
+			({ feedback, events } = show(s.engine, action, now));
+		} else if (action.type === 'unknown') {
+			({ feedback, events } = unknown(s.engine, action, now));
+		} else if (action.type === 'proceed') {
+			({ feedback, events } = proceed(s.engine, action, now));
 		} else if (action.type === 'tick') {
 			tick(s.engine, now);
 		} else {

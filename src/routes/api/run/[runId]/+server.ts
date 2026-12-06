@@ -17,6 +17,9 @@ const action = z.discriminatedUnion('type', [
 		actionId
 	}),
 	z.object({ type: z.literal('timeout'), key: z.string().max(100), actionId }),
+	z.object({ type: z.literal('show'), key: z.string().max(100), actionId }),
+	z.object({ type: z.literal('unknown'), key: z.string().max(100), actionId }),
+	z.object({ type: z.literal('proceed'), key: z.string().max(100), actionId }),
 	z.object({ type: z.literal('tick') }),
 	z.object({ type: z.literal('abort'), actionId })
 ]);

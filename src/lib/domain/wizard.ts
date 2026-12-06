@@ -4,7 +4,7 @@
  * The drafts are shown to the teacher and can be changed one by one before saving.
  */
 import { z } from 'zod';
-import type { ArithmeticContent, Gap, Op, TaskOrigin } from './formats/types';
+import type { ArithmeticContent, BlitzContent, Gap, Op, TaskOrigin } from './formats/types';
 import { computeResult, decomposition, expectedAnswer } from './formats/arithmetic';
 import { crossesHundred, crossesTen } from './numberRange';
 import { rng as makeRng, shuffle } from './random';
@@ -104,6 +104,8 @@ export type WizardParams = z.infer<typeof wizardParams>;
 export interface WizardPreview {
 	params: Record<string, unknown>;
 	drafts: ArithmeticContent[];
+	/** Quick recognition: the tasks instead of `drafts`. */
+	blitzDrafts?: BlitzContent[];
 	warnings: string[];
 	tags: string[];
 	origin: TaskOrigin;

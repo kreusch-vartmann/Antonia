@@ -11,6 +11,7 @@ import {
 import { DEFAULT_SETTINGS, type Settings } from '../settings';
 import type { RunMode } from '../modes';
 import { generateMultiplicationRow } from '../generators';
+import { formatOf } from '../formats';
 import type { ArithmeticContent } from '../formats/types';
 
 function setup(overrides: Partial<Settings> = {}, n = 3, mode?: RunMode) {
@@ -24,7 +25,10 @@ function setup(overrides: Partial<Settings> = {}, n = 3, mode?: RunMode) {
 }
 
 const key = (s: ReturnType<typeof setup>) => view(s, 0).current!.key;
-const solution = (s: ReturnType<typeof setup>) => String(s.tasks[s.current!.taskId].content.answer);
+const solution = (s: ReturnType<typeof setup>) => {
+	const { content } = s.tasks[s.current!.taskId];
+	return String(formatOf(content).expected(content));
+};
 
 function setupFill(
 	overrides: Partial<Settings> = {},

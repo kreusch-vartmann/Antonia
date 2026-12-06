@@ -65,7 +65,19 @@
 	});
 	const settings = $derived(payload.settings);
 	// reading aloud is only offered where there is text; plain equations and numbers are not read
-	const taskHasText = $derived(!!cur?.presentation.question?.trim());
+	const taskHasText = $derived(!cur?.flash && !!cur?.presentation.question?.trim());
+	/**
+	 * Quick recognition: `ready` (waiting for "Zeigen"), `flash` (picture visible), `answer`
+	 * (picture gone), `revealed` (picture stays after a mistake). The picture is hidden here, not
+	 * only by the server, so that it disappears exactly after the display time.
+	 */
+	const flashPhase = $derived.by(() => {
+		const f = cur?.flash;
+		if (!f) return null;
+		if (f.phase === 'flash') return now - receivedAt < f.remainingMs ? 'flash' : 'answer';
+		return f.phase;
+	});
+	const veiled = $derived(!!cur?.flash && flashPhase !== 'answer');
 	const placeKey = $derived({
 		ones: settings.colorOnes,
 		tens: settings.colorTens,
@@ -89,6 +101,8 @@
 	let receivedAt = $state(performance.now());
 	let now = $state(performance.now());
 	let taskStart = performance.now();
+	// quick recognition: when the picture disappeared (the answer time is measured from there)
+	let flashEnd = performance.now();
 	let sentTimeoutFor = '';
 	let sentTick = false;
 	let raf = 0;
@@ -166,6 +180,11 @@
 			broken: view.status === 'failed'
 		});
 		return list;
+	});
+
+	$effect(() => {
+		const f = cur?.flash;
+		if (f?.phase === 'flash') untrack(() => (flashEnd = receivedAt + f.remainingMs));
 	});
 
 	// New task → reset input, measure time, read aloud
@@ -265,13 +284,18 @@
 				: PRAISE[Math.floor(Math.random() * PRAISE.length)];
 			message = { kind: 'good', text };
 			if (settings.readAloud === 'auto') speak(text);
+		} else if (fb.outcome === 'shown') {
+			message = null;
 		} else if (fb.outcome === 'wrong') {
 			if (settings.sound) sounds.wrong();
 			lastWrong = given ?? null;
 			let text = 'Noch nicht – probier es nochmal.';
 			const c = payload.view.current;
 			let spoken = text;
-			if (c?.solution) {
+			if (c?.flash) {
+				text = 'Schau noch einmal genau hin.';
+				spoken = text;
+			} else if (c?.solution) {
 				text = `Die Lösung ist ${c.solution}. Gib sie ein.`;
 				spoken = 'Schau dir die Lösung an und gib sie ein.';
 			} else if (c?.hint) {
@@ -336,10 +360,29 @@
 		return true;
 	}
 
-	async function submit(value = input) {
-		if (!cur || busy || value === '') return;
+	async function showPicture() {
+		if (!cur || busy) return;
 		unlockMedia();
-		const ms = Math.round(performance.now() - taskStart);
+		await send({ type: 'show', key: cur.key });
+	}
+
+	async function dontKnow() {
+		if (!cur?.flash || busy || flashPhase !== 'answer') return;
+		unlockMedia();
+		input = '';
+		await send({ type: 'unknown', key: cur.key });
+	}
+
+	async function goOn() {
+		if (!cur?.flash || busy) return;
+		message = null;
+		await send({ type: 'proceed', key: cur.key });
+	}
+
+	async function submit(value = input) {
+		if (!cur || busy || value === '' || veiled) return;
+		unlockMedia();
+		const ms = Math.round(performance.now() - (cur.flash ? flashEnd : taskStart));
 		const wasKeypad = value === input;
 		input = '';
 		const ok = await send({ type: 'answer', key: cur.key, value, ms }, value);
@@ -348,7 +391,7 @@
 	}
 
 	function press(d: string) {
-		if (busy || !cur) return;
+		if (busy || !cur || veiled) return;
 		unlockMedia();
 		if (settings.sound) sounds.tap();
 		if (input.length < 6) input = (input === '0' ? '' : input) + d;
@@ -369,6 +412,7 @@
 	function onKey(e: KeyboardEvent) {
 		if (!cur || cur.answerFormat !== 'keypad' || confirmExit) return;
 		if (/^\d$/.test(e.key)) press(e.key);
+		else if (e.key === '?') void dontKnow();
 		else if (e.key === 'Backspace') backspace();
 		else if (e.key === 'Enter') submit();
 	}
@@ -485,7 +529,12 @@
 					{:else if view.status === 'failed'}
 						<p class="big-text">Motorschaden!</p>
 						<p>{FAILED_TEXT}</p>
-						{#if view.failedTask}
+						{#if view.failedTask?.flash}
+							<p>Schau dir die Menge noch einmal genau an.</p>
+							{#if view.failedTask.visual}
+								<HintVisual visual={view.failedTask.visual} display={settings} />
+							{/if}
+						{:else if view.failedTask}
 							<IconButton
 								icon="brain"
 								label="Merk dir das!"
@@ -599,64 +648,94 @@
 					</div>
 				</div>
 			{:else if cur}
-				<div class="task">
-					{#if cur.presentation.question}
-						<p class="question">{cur.presentation.question}</p>
-					{/if}
-					<p
-						class="expr colors-{settings.numberColors}"
-						class:boxed={cur.steps > 1}
-						class:with-split={hasSplit}
-						class:long={lines.length > 1}
-						aria-live="polite"
-					>
-						{#each lines as line, li (li)}
-							<span class="line" class:hang={lines.length > 1 && li === 0}>
-								{#each line as part, i (i)}
-									{#if part.kind === 'num' && part.split}
-										<span class="num role-{part.role}"
-											>{part.value}<span class="split"
-												><svg
-													class="branch"
-													viewBox="0 0 100 20"
-													preserveAspectRatio="none"
-													aria-hidden="true"
-													><path
-														d="M50 0 L25 20 M50 0 L75 20"
-														stroke="currentColor"
-														stroke-width="3"
-														vector-effect="non-scaling-stroke"
-														fill="none"
-													/></svg
-												><span class="split-parts"
-													>{@render cell(part.split[0])}{@render cell(part.split[1])}</span
-												></span
-											></span
-										>
-									{:else}
-										{@render cell(part)}
-									{/if}
-									<!-- space keeps the text readable for screen readers and tests; flex ignores it -->
-									<!-- eslint-disable-next-line svelte/no-useless-mustaches -->
-									{' '}
-								{/each}
-							</span>
-						{/each}
-					</p>
-					{#if settings.readAloud !== 'off' && taskHasText}
-						<button
-							class="btn small speak"
-							disabled={$speechBroken}
-							onclick={() => speak(cur.presentation.speech)}
-							aria-label="Aufgabe vorlesen"><Icon name="speaker" /> Vorlesen</button
-						>
-						{#if $speechSilent}
-							<p class="muted small">
-								Vorlesen klappt auf diesem Gerät gerade nicht. Ist der Ton an?
-							</p>
+				{#if cur.flash && flashPhase !== 'answer'}
+					<div class="task stage">
+						{#if flashPhase === 'ready'}
+							<p class="question">Schau genau hin!</p>
+							<IconButton
+								icon="eye"
+								label="Zeigen"
+								primary
+								large
+								disabled={busy}
+								onclick={showPicture}
+							/>
+						{:else}
+							{#if cur.flash.visual}
+								<HintVisual visual={cur.flash.visual} display={settings} />
+							{/if}
+							{#if flashPhase === 'revealed'}
+								<IconButton
+									icon="play"
+									label="Weiter"
+									primary
+									large
+									disabled={busy}
+									onclick={goOn}
+								/>
+							{/if}
 						{/if}
-					{/if}
-				</div>
+					</div>
+				{:else}
+					<div class="task">
+						{#if cur.presentation.question}
+							<p class="question">{cur.presentation.question}</p>
+						{/if}
+						<p
+							class="expr colors-{settings.numberColors}"
+							class:boxed={cur.steps > 1}
+							class:with-split={hasSplit}
+							class:long={lines.length > 1}
+							aria-live="polite"
+						>
+							{#each lines as line, li (li)}
+								<span class="line" class:hang={lines.length > 1 && li === 0}>
+									{#each line as part, i (i)}
+										{#if part.kind === 'num' && part.split}
+											<span class="num role-{part.role}"
+												>{part.value}<span class="split"
+													><svg
+														class="branch"
+														viewBox="0 0 100 20"
+														preserveAspectRatio="none"
+														aria-hidden="true"
+														><path
+															d="M50 0 L25 20 M50 0 L75 20"
+															stroke="currentColor"
+															stroke-width="3"
+															vector-effect="non-scaling-stroke"
+															fill="none"
+														/></svg
+													><span class="split-parts"
+														>{@render cell(part.split[0])}{@render cell(part.split[1])}</span
+													></span
+												></span
+											>
+										{:else}
+											{@render cell(part)}
+										{/if}
+										<!-- space keeps the text readable for screen readers and tests; flex ignores it -->
+										<!-- eslint-disable-next-line svelte/no-useless-mustaches -->
+										{' '}
+									{/each}
+								</span>
+							{/each}
+						</p>
+						{#if settings.readAloud !== 'off' && taskHasText}
+							<button
+								class="btn small speak"
+								disabled={$speechBroken}
+								onclick={() => speak(cur.presentation.speech)}
+								aria-label="Aufgabe vorlesen"><Icon name="speaker" /> Vorlesen</button
+							>
+							{#if $speechSilent}
+								<p class="muted small">
+									Vorlesen klappt auf diesem Gerät gerade nicht. Ist der Ton an?
+								</p>
+							{/if}
+						{/if}
+					</div>
+				{/if}
 
 				{#if taskRemaining !== null && settings.showTimer}
 					{@const ratio = Math.max(0, taskRemaining / (cur.taskTimeLimit * 1000))}
@@ -717,7 +796,7 @@
 				{/if}
 
 				{#if cur.answerFormat === 'choice' && cur.presentation.choices}
-					<div class="choices">
+					<div class="choices" class:veiled inert={veiled} aria-hidden={veiled || undefined}>
 						{#each cur.presentation.choices as c (c)}
 							{@const disabled =
 								cur.disabledChoices.includes(c) || (!!cur.solution && String(c) !== cur.solution)}
@@ -728,9 +807,24 @@
 								onclick={() => submit(String(c))}>{c}</button
 							>
 						{/each}
+						{#if cur.flash}
+							<button
+								class="choice unk"
+								disabled={busy || veiled}
+								onclick={dontKnow}
+								aria-label="Weiß ich nicht">?</button
+							>
+						{/if}
 					</div>
 				{:else}
-					<div class="keypad" role="group" aria-label="Zahlenfeld">
+					<div
+						class="keypad"
+						class:veiled
+						inert={veiled}
+						aria-hidden={veiled || undefined}
+						role="group"
+						aria-label="Zahlenfeld"
+					>
 						{#each keypad as d (d)}
 							<button class="key" onclick={() => press(d)} disabled={busy}>{d}</button>
 						{/each}
@@ -747,6 +841,14 @@
 							disabled={busy || input === ''}
 							aria-label="Fertig">✓</button
 						>
+						{#if cur.flash}
+							<button
+								class="key unk"
+								onclick={dontKnow}
+								disabled={busy || veiled}
+								aria-label="Weiß ich nicht"><span aria-hidden="true">?</span> weiß ich nicht</button
+							>
+						{/if}
 					</div>
 				{/if}
 			{/if}
@@ -1247,6 +1349,30 @@
 	}
 	.key:disabled {
 		opacity: 0.45;
+	}
+	.veiled {
+		visibility: hidden;
+	}
+	.stage {
+		min-height: clamp(9rem, 30dvh, 18rem);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-3);
+	}
+	.key.unk {
+		grid-column: 1 / -1;
+		font-size: 1.1rem;
+		font-weight: 600;
+		background: #fff8e6;
+	}
+	.key.unk span {
+		font-size: 1.5rem;
+		font-weight: 800;
+	}
+	.choice.unk {
+		background: #fff8e6;
 	}
 	.choices {
 		display: grid;

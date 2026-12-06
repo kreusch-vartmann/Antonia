@@ -121,7 +121,19 @@ Der Container läuft als Nicht-root-Benutzer.
    Untergruppen anlegen. Beim Zuweisen und für Zugangskarten wählt ein Klick auf die Gruppe alle
    ihre Kinder aus. Auf der Set-Übersicht lassen sich mit „Reihenfolge und Überschriften
    bearbeiten“ Sets verschieben und eigenen oder anderen Überschriften zuordnen.
-10. **Auswertung**: Übersicht, Lernstand je Kind (Aufgabenarten, Fehlermuster,
+10. **Blitzblick** (Rechenart „Blitzblick“ im Assistenten): Das Kind soll strukturierte Mengen
+    schnell erkennen. Die Lehrkraft wählt Mengen (von … bis oder bestimmte Zahlen) und die
+    Darstellungen: Punktfeld und Dienes-Material (bis 100), Fingerbild (bis 10), Würfelbild
+    (bis 6). Jede Menge wird in jeder passenden Darstellung zu einer eigenen Aufgabe; in der
+    Vorschau lässt sich die Darstellung jeder Aufgabe ändern, mit „Kopieren“ entsteht dieselbe
+    Menge in einer weiteren Darstellung. Die **Anzeigedauer** gilt pro Set (beim Kind
+    überschreibbar). Das Kind tippt „Zeigen“, sieht die Menge so lange, und antwortet dann ohne
+    Zeitlimit. Bei einem Fehler oder dem Knopf „? weiß ich nicht“ wird die Menge (ohne Zahl)
+    noch einmal gezeigt: bis „Weiter“ (Normal, Gegen die Zeit) bzw. bis „Neu starten“
+    (Fehlerfrei, Bestzeit jagen). Die Aufgabe kommt später wieder, so oft, bis sie richtig ist.
+    Fingerbilder: links die volle Hand, gezählt wird ab dem Daumen; die 4 zeigt vier Finger
+    ohne Daumen.
+11. **Auswertung**: Übersicht, Lernstand je Kind (Aufgabenarten, Fehlermuster,
     Verlauf, Rennen), Detail je Rennen, CSV-Export, Druckansicht (als PDF speicherbar).
 
 ### Rollen
