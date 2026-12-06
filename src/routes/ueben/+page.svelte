@@ -4,10 +4,17 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import Trophy from '#lib/components/Trophy.svelte';
 	import { MODE_HELP, MODE_LABEL, clock, clockPrecise, trophyFor } from '#lib/domain/modes.ts';
-	import { date } from '#lib/format.ts';
+	import { date, truncate } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// only one set is open at a time; a single set starts open
+	let chosen = $state<string | null | undefined>(undefined);
+	const open = $derived(
+		chosen !== undefined ? chosen : data.races.length === 1 ? data.races[0].setId : null
+	);
+	const toggle = (id: string) => (chosen = open === id ? null : id);
 </script>
 
 <svelte:head><title>Üben – Antonia</title></svelte:head>
@@ -35,14 +42,47 @@
 		<h2>Deine Rennen</h2>
 		<ul class="cards">
 			{#each data.races as r (r.setId)}
-				<li class="race-card">
-					<span class="title">{r.setName}</span>
-					{#if r.description}<span class="desc">{r.description}</span>{/if}
-					<span class="meta">
-						{r.items} Aufgaben
-						{#if r.endsOn}· bis {date(r.endsOn)}{/if}
-					</span>
-					<div class="modes">
+				{@const isOpen = open === r.setId}
+				<li class="race-card" class:open={isOpen}>
+					<button
+						type="button"
+						class="race-head"
+						aria-expanded={isOpen}
+						aria-controls="modes-{r.setId}"
+						onclick={() => toggle(r.setId)}
+					>
+						<span class="arrow" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+						<span class="head-text">
+							<span class="title">{r.setName}</span>
+							{#if r.description}
+								<span class="desc">{isOpen ? r.description : truncate(r.description, 80)}</span>
+							{/if}
+							<span class="meta">
+								{r.items} Aufgaben
+								{#if r.endsOn}· bis {date(r.endsOn)}{/if}
+							</span>
+						</span>
+						{#if !isOpen}
+							<span class="cups">
+								{#each r.variants as v (v.assignmentId + v.mode)}
+									{@const kind = trophyFor(v.mode)}
+									{@const won = v.mode === 'record' ? !!v.best : v.stars > 0}
+									<span
+										class="mini"
+										class:won
+										role="img"
+										aria-label="{MODE_LABEL[v.mode]}: {won ? 'geschafft' : 'noch offen'}"
+									>
+										{#if kind}<Trophy {kind} size={30} />{:else}<Icon
+												name="stopwatch"
+												size={28}
+											/>{/if}
+									</span>
+								{/each}
+							</span>
+						{/if}
+					</button>
+					<div class="modes" id="modes-{r.setId}" hidden={!isOpen}>
 						{#each r.variants as v (v.assignmentId + v.mode)}
 							{@const label = `${MODE_LABEL[v.mode]}${v.mode === 'time' ? ` · ${clock(v.targetTime * 1000)}` : ''}`}
 							{@const kind = trophyFor(v.mode)}
@@ -128,11 +168,65 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
-		padding: var(--space-6);
+		padding: var(--space-4) var(--space-6);
 		background: #fff;
 		border-radius: 1.2rem;
 		border: 3px solid #d9e4d2;
 		color: var(--color-text);
+	}
+	.race-card.open {
+		grid-column: 1 / -1;
+	}
+	.race-head {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		width: 100%;
+		min-height: 3.75rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.race-head:focus-visible {
+		outline: 3px solid var(--color-focus);
+		outline-offset: 4px;
+		border-radius: 0.6rem;
+	}
+	.arrow {
+		flex: none;
+		font-size: 1.6rem;
+		width: 1.5rem;
+		text-align: center;
+	}
+	.head-text {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+	}
+	.cups {
+		flex: none;
+		display: flex;
+		gap: var(--space-1);
+		align-items: center;
+	}
+	.mini {
+		display: inline-flex;
+		opacity: 0.35;
+		filter: grayscale(1);
+		color: #5b8fd9;
+	}
+	.mini.won {
+		opacity: 1;
+		filter: none;
+	}
+	.modes[hidden] {
+		display: none;
 	}
 	.modes {
 		display: flex;

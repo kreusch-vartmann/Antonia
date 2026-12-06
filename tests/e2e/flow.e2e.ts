@@ -75,6 +75,13 @@ test('child races and finishes', async ({ page }) => {
 	if (shots) await page.screenshot({ path: `${shots}/04-kid-home.png`, fullPage: true });
 	await a11y(page);
 
+	// one set only: it starts open; the head folds it
+	const head = page.getByRole('button', { name: /Einmaleins 5er-Reihe/ });
+	await expect(head).toHaveAttribute('aria-expanded', 'true');
+	await head.click();
+	await expect(head).toHaveAttribute('aria-expanded', 'false');
+	await expect(page.getByRole('img', { name: 'Normal: noch offen' })).toBeVisible();
+	await head.click();
 	await page.getByRole('link', { name: 'Einmaleins 5er-Reihe – Normal' }).click();
 	// the race only starts with "Los!" (and a short countdown)
 	await page.getByRole('button', { name: 'Los!' }).click();

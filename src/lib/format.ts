@@ -58,3 +58,12 @@ export const RUN_STATUS: Record<string, string> = {
 export function mistakes(n: number): string {
 	return n === 0 ? 'ohne Fehler' : n === 1 ? '1 Fehler' : `${n} Fehler`;
 }
+
+/** Shortens a text at a word boundary and adds "…"; shorter texts stay as they are. */
+export function truncate(text: string, max = 80): string {
+	const t = text.trim().replace(/\s+/g, ' ');
+	if (t.length <= max) return t;
+	const cut = t.slice(0, max);
+	const space = cut.lastIndexOf(' ');
+	return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.!?-]+$/, '')}…`;
+}
