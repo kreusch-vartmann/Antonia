@@ -11,7 +11,8 @@ import { previewFromForm, withNewTasks } from '#lib/server/wizardForm.ts';
 export const load: PageServerLoad = async (event) => {
 	const teacherId = requireTeacher(event);
 	const prefs = await getPreferences(db(), teacherId);
-	return { setDefaults: prefs.setDefaults ?? {} };
+	// new sets present their tasks in random order unless the teacher changes it
+	return { setDefaults: { order: 'shuffle' as const, ...prefs.setDefaults } };
 };
 
 export const actions: Actions = {
