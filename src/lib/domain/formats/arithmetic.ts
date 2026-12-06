@@ -181,38 +181,17 @@ function reverseDigits(n: number) {
 
 const KERNEL = [1, 2, 5, 10];
 
-function multiplicationHint(a: number, b: number): Hint {
-	const visual =
-		a <= 10 && b <= 10 && a > 0 && b > 0 ? { kind: 'dots' as const, rows: a, cols: b } : undefined;
-	if (a === 0 || b === 0) return { text: 'Mal 0 ergibt immer 0.', visual };
-	if (a === 1 || b === 1) {
-		const other = a === 1 ? b : a;
-		return { text: `1 mal eine Zahl ist die Zahl selbst: 1 · ${other} = ${other} · 1.`, visual };
-	}
-	if (a === 10 || b === 10) {
-		const other = a === 10 ? b : a;
-		return { text: `Mal 10: Hänge an die ${other} eine 0 an.`, visual };
-	}
-	if (a === 5 || b === 5) {
-		const other = a === 5 ? b : a;
-		return { text: `${a} · ${b} ist die Hälfte von ${other} · 10.`, visual };
-	}
-	if (a === 2 || b === 2) {
-		const other = a === 2 ? b : a;
-		return { text: `Mal 2 heißt verdoppeln: ${other} + ${other}.`, visual };
-	}
-	// Derive from a kernel task using the first factor.
-	const n = b;
-	const derive: Record<number, string> = {
-		3: `3 · ${n} = 2 · ${n} + 1 · ${n}`,
-		4: `4 · ${n} = 2 · ${n} + 2 · ${n}`,
-		6: `6 · ${n} = 5 · ${n} + 1 · ${n}`,
-		7: `7 · ${n} = 5 · ${n} + 2 · ${n}`,
-		8: `8 · ${n} = 10 · ${n} − 2 · ${n}`,
-		9: `9 · ${n} = 10 · ${n} − 1 · ${n}`
-	};
-	if (derive[a]) return { text: `Nutze eine Kernaufgabe: ${derive[a]}`, visual };
-	return { text: `Zerlege die Aufgabe in leichtere Malaufgaben.`, visual };
+/** Times/divide hint: only the dot rows (rows × columns), no explaining text. */
+function dotsVisual(rows: number, cols: number): Hint['visual'] {
+	if (rows < 1 || cols < 1 || rows > 10 || cols > 10) return undefined;
+	return { kind: 'dots', rows, cols };
+}
+
+function timesDivideHint(a: number, op: Op, b: number): Hint | null {
+	const r = computeResult(a, op, b);
+	if (r === null) return null;
+	const visual = op === '*' ? dotsVisual(a, b) : dotsVisual(r, b);
+	return visual ? { text: '', visual } : null;
 }
 
 function fieldVisual(a: number, op: Op, b: number): Hint['visual'] {
@@ -279,7 +258,7 @@ function expectedAt(c: ArithmeticContent, step = 0): number {
 /** Hint for the first two steps of a decomposed task: only the picture. */
 function stepHint(c: ArithmeticContent): Hint | null {
 	const { a, op, b } = c.expr!;
-	if (remainderOf(c)) return { text: `Welche Zahl mal ${b} ist höchstens ${a}?` };
+	if (remainderOf(c)) return null;
 	const visual = fieldVisual(a, op, b);
 	return visual ? { text: '', visual } : null;
 }
@@ -460,31 +439,10 @@ export const arithmetic: TaskFormat<ArithmeticContent> = {
 			if (custom) return { text: custom, visual: auto?.visual };
 			return auto;
 		}
-		const rem = remainderOf(c);
-		if (rem && c.expr) {
-			auto = { text: `Rechne ${c.expr.a} − ${rem.q} · ${c.expr.b}.` };
-		} else if (c.expr) {
-			const { a, op, b, gap } = c.expr;
-			const r = computeResult(a, op, b);
-			if (r !== null && !noAutoHint(a, op, b)) {
-				if (op === '*') {
-					auto =
-						gap === 'result'
-							? multiplicationHint(a, b)
-							: { text: `Denke an die Geteiltaufgabe: ${r} : ${gap === 'a' ? b : a}.` };
-				} else if (op === ':') {
-					auto = { text: `Denke an die Malaufgabe: Welche Zahl mal ${b} ergibt ${a}?` };
-					if (gap !== 'result') auto = { text: `Denke an die Malaufgabe: ${r} · ${b} = ${a}.` };
-				} else if (gap === 'result') {
-					auto = additionHint(a, op as '+' | '-', b);
-				} else {
-					auto = {
-						text:
-							op === '+'
-								? `Denke an die Umkehraufgabe mit Minus.`
-								: `Denke an die Umkehraufgabe mit Plus.`
-					};
-				}
+		if (c.expr && !remainderOf(c)) {
+			const { a, op, b } = c.expr;
+			if (!noAutoHint(a, op, b)) {
+				auto = op === '+' || op === '-' ? additionHint(a, op, b) : timesDivideHint(a, op, b);
 			}
 		}
 		if (custom) return { text: custom, visual: auto?.visual };

@@ -129,6 +129,26 @@ describe('set wizard', () => {
 		}
 	});
 
+	it('decomposition with "any" ten transition: only tasks with a transition are split', () => {
+		const r = generateFromWizard({
+			op: '-',
+			range: 100,
+			tenTransition: 'any',
+			decompose: 'boxes',
+			first: { kind: 'fixed', fixed: '51, 52, 53, 54, 55, 56, 57, 58, 59' },
+			second: { kind: 'fixed', fixed: '6' },
+			count: 9,
+			seed: 3
+		});
+		expect(r.drafts).toHaveLength(9);
+		for (const d of r.drafts) {
+			const e = d.content.expr!;
+			expect(d.content.decompose).toBe(crossesTen(e.a, '-', e.b) ? 'boxes' : undefined);
+		}
+		expect(r.drafts.some((d) => d.content.decompose)).toBe(true);
+		expect(r.drafts.some((d) => !d.content.decompose)).toBe(true);
+	});
+
 	it('is repeatable with the same seed and different with another one', () => {
 		const a = exprs({ op: '+', range: 100, count: 8, seed: 11 });
 		const b = exprs({ op: '+', range: 100, count: 8, seed: 11 });

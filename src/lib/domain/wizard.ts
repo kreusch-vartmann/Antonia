@@ -235,6 +235,16 @@ function tagsFor(p: WizardParams): string[] {
 	return tags;
 }
 
+/**
+ * Whether a task gets the number decomposition. With "ten transition: don't care" only the
+ * tasks that really cross a ten are split, the others stay plain.
+ */
+function splitApplies(p: WizardParams, c: Candidate): boolean {
+	if (decomposition(c.a, c.op, c.b) === null) return false;
+	if (p.tenTransition !== 'any' || p.range < 20) return true;
+	return crossesTen(c.a, c.op as '+' | '-', c.b);
+}
+
 /** Generates the task drafts for the given wizard answers. */
 export function generateFromWizard(input: unknown): WizardResult {
 	const p = wizardParams.parse(input);
@@ -256,7 +266,7 @@ export function generateFromWizard(input: unknown): WizardResult {
 	const picked: { c: Candidate; gap: Gap }[] = [];
 	for (let i = 0; i < p.count; i++) {
 		const gap = p.gaps[i % p.gaps.length];
-		const needSplit = wantSplit && gap === 'result';
+		const needSplit = wantSplit && gap === 'result' && p.tenTransition !== 'any';
 		const j = pool.findIndex(
 			(c, idx) => !used.has(idx) && (!needSplit || decomposition(c.a, c.op, c.b) !== null)
 		);
@@ -287,7 +297,8 @@ export function generateFromWizard(input: unknown): WizardResult {
 		const answer = expectedAnswer(expr, c.rem) ?? computeResult(c.a, c.op, c.b) ?? 0;
 		const content: ArithmeticContent = { format: 'arithmetic', expr, answer };
 		if (c.rem) content.withRemainder = true;
-		if (wantSplit && gap === 'result') content.decompose = p.decompose as 'boxes' | 'equation';
+		if (wantSplit && gap === 'result' && splitApplies(p, c))
+			content.decompose = p.decompose as 'boxes' | 'equation';
 		return { content, tags, origin };
 	});
 	return { drafts, warnings, tags, origin };

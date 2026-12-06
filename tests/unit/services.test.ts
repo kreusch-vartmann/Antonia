@@ -420,7 +420,7 @@ describe('race modes and trophies', () => {
 		expect(detail?.trophy).toMatchObject({ kind: 'bronze', setName: '5er-Reihe', mistakes: 2 });
 		expect(detail?.tasks.map((x) => x.text)).toEqual(['1 · 5 = 5', '2 · 5 = 10']);
 		expect(detail?.tasks[0].wrong).toEqual(['999', '999']);
-		expect(detail?.tasks[0].hint?.text).toBeTruthy();
+		expect(detail?.tasks[0].hint?.visual).toBeTruthy();
 		expect(detail?.tasks[1].wrong).toEqual([]);
 		expect(detail?.tasks[1].hint).toBeNull();
 

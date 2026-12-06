@@ -90,11 +90,12 @@ beschriebene Verhalten entsteht. Den bestehenden Code nicht „aufräumen“.
   auch Ergebnis und Zerlegungsteile. Ab der fünften Stelle schwarz. Eingabekästchen bleiben
   neutral.
 - A6 **Standardfarben der Stellenwerte:** Einer grün, Zehner blau, Hunderter rot, Tausender lila.
-- A7 **Mal-Tipps** bleiben wie sie sind (Punktefeld mit Reihen + Strategietext, z. B. „Mal 2 heißt
-  verdoppeln“). Das ist keine Erklärung zum Material. Geteilt-Tipps bleiben Text.
+- A7 **Mal-/Geteilt-Tipps** (geändert): Grundsätzlich **keine Sätze** in automatischen Tipps, auch
+  nicht vorgelesen. Mal und Geteilt zeigen nur das Punktefeld (Reihen × Spalten, bis 10 × 10).
+  Geteilt mit Rest hat keinen automatischen Tipp.
 - A8 **Tipps bei Plus/Minus bis 100:** Nur das Bild, kein Text (auch nicht vorgelesen). Das gilt
-  auch für die Zwischenschritte der Zahlzerlegung. Bei gesuchter 1. oder 2. Zahl bleibt der
-  Text-Tipp („Denke an die Umkehraufgabe …“), dort gibt es kein Bild. Ein **eigener Tipp der
+  auch für die Zwischenschritte der Zahlzerlegung. Bei gesuchter 1. oder 2. Zahl (Ergänzungsaufgaben)
+  zeigt der Tipp ebenfalls nur das Bild der vollständigen Aufgabe. Ein **eigener Tipp der
   Lehrkraft** wird immer als Text gezeigt (zusätzlich zum Bild).
 - A9 **„Geteilt mit und ohne Rest“:** In solchen Sets haben **alle** Geteiltaufgaben die Rest-Eingabe,
   auch die ohne Rest (dann „R 0“). Sonst könnte das Kind am Aussehen erkennen, ob ein Rest bleibt.

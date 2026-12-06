@@ -116,12 +116,29 @@ describe('arithmetic format', () => {
 		expect(arithmetic.distractors(c, 2, rng(1))).toEqual([50, 51]);
 	});
 
-	it('gives kernel-task hints for the 1x1 without the result', () => {
-		const h = arithmetic.hint(mul(3, 5));
-		expect(h?.text).toContain('Hälfte');
-		expect(h?.text).not.toContain('15');
-		expect(h?.visual).toEqual({ kind: 'dots', rows: 3, cols: 5 });
-		expect(arithmetic.hint(mul(7, 6))?.text).toContain('5 · 6 + 2 · 6');
+	it('times and divide hints are only the dot rows, never a sentence', () => {
+		expect(arithmetic.hint(mul(3, 5))).toEqual({
+			text: '',
+			visual: { kind: 'dots', rows: 3, cols: 5 }
+		});
+		expect(arithmetic.hint(mul(7, 6))?.text).toBe('');
+		expect(arithmetic.hint(mul(0, 6))).toBeNull();
+		expect(arithmetic.hint(mul(12, 6))).toBeNull();
+		const gapped: ArithmeticContent = {
+			format: 'arithmetic',
+			expr: { a: 3, op: '*', b: 5, gap: 'b' },
+			answer: 5
+		};
+		expect(arithmetic.hint(gapped)).toEqual({
+			text: '',
+			visual: { kind: 'dots', rows: 3, cols: 5 }
+		});
+		const div: ArithmeticContent = {
+			format: 'arithmetic',
+			expr: { a: 15, op: ':', b: 5, gap: 'result' },
+			answer: 3
+		};
+		expect(arithmetic.hint(div)).toEqual({ text: '', visual: { kind: 'dots', rows: 3, cols: 5 } });
 	});
 
 	it('plus/minus hints are only a picture, up to 100', () => {
@@ -152,6 +169,19 @@ describe('arithmetic format', () => {
 			answer: 80
 		};
 		expect(arithmetic.hint(gapped)).toBeNull();
+		const missing: ArithmeticContent = {
+			format: 'arithmetic',
+			expr: { a: 8, op: '+', b: 7, gap: 'a' },
+			answer: 8
+		};
+		expect(arithmetic.hint(missing)).toEqual({
+			text: '',
+			visual: { kind: 'field', a: 8, b: 7, op: '+' }
+		});
+		expect(arithmetic.hint({ ...missing, expr: { a: 15, op: '-', b: 7, gap: 'b' } })).toEqual({
+			text: '',
+			visual: { kind: 'field', a: 15, b: 7, op: '-' }
+		});
 	});
 
 	it('custom hint overrides the text', () => {
@@ -399,7 +429,10 @@ describe('division with remainder', () => {
 
 	it('hints for both steps', () => {
 		const c = div(17, 5);
-		expect(arithmetic.hint(c, 0)?.text).toContain('höchstens 17');
-		expect(arithmetic.hint(c, 1)?.text).toContain('17 − 3 · 5');
+		expect(arithmetic.hint(c, 0)).toBeNull();
+		expect(arithmetic.hint(c, 1)).toBeNull();
+		expect(arithmetic.hint({ ...c, hint: 'Denk an die 5er-Reihe' }, 1)?.text).toBe(
+			'Denk an die 5er-Reihe'
+		);
 	});
 });
