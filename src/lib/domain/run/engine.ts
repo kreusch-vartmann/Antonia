@@ -6,7 +6,14 @@
  * The state is JSON-serialisable so the server can keep it in Redis.
  */
 import { formatOf } from '../formats';
-import type { Hint, HintVisual, Presentation, TaskContent } from '../formats/types';
+import type {
+	Hint,
+	HintVisual,
+	Presentation,
+	PresentationPart,
+	SlotPart,
+	TaskContent
+} from '../formats/types';
 import { isFlawlessMode, type RunMode } from '../modes';
 import { rng, shuffle } from '../random';
 import { DEFAULT_SETTINGS, TASK_LEVEL_KEYS, type Settings } from '../settings';
@@ -77,6 +84,8 @@ export interface RunState {
 	timeline: [number, number][];
 	/** Slot of the task that ended a flawless race (so the child can look at the solution). */
 	failedTaskId?: string;
+	/** The step that went wrong, the answers before it and what the child gave (null: no answer). */
+	failedAt?: { step: number; filled: string[]; given: string | null };
 }
 
 export interface AnswerEventDraft {
@@ -150,9 +159,17 @@ export interface FlashView {
 
 /** The task that ended a flawless race, with its solution and picture. */
 export interface FailedTaskView {
-	/** The whole task with all answers filled in, e.g. "37 + 3 = 40". */
-	solved: string;
-	/** Null for quick recognition: the number is not given away. */
+	/** The task as the child saw it, with the wrong answer filled in and struck through. */
+	presentation: Presentation | null;
+	/** Number of answers of the task (more than one: the answers are shown in boxes). */
+	steps: number;
+	/** What the child gave, null after a timeout or "?". */
+	given: string | null;
+	/**
+	 * The whole task with all answers filled in, e.g. "550 = 480 + 70". Null where a picture shows
+	 * the solution (up to 100) and for quick recognition: the child works out the number.
+	 */
+	solved: string | null;
 	solution: string | null;
 	visual: Hint['visual'] | null;
 	/** Quick recognition: show only the picture. */
@@ -328,10 +345,12 @@ function canAnswerFlash(state: RunState, cur: Current, now: number): boolean {
 	);
 }
 
-function fail(state: RunState, cur: Current, now: number) {
+function fail(state: RunState, cur: Current, now: number, given: string | null) {
 	// quick recognition always shows the picture after a failure, also in the race against the best time
-	if (state.mode === 'flawless' || flashOf(state.tasks[cur.taskId]))
+	if (state.mode === 'flawless' || flashOf(state.tasks[cur.taskId])) {
 		state.failedTaskId = cur.taskId;
+		state.failedAt = { step: cur.step ?? 0, filled: [...(cur.filled ?? [])], given };
+	}
 	finish(state, now, 'failed');
 }
 
@@ -343,7 +362,7 @@ function missFlash(
 	event: AnswerEventDraft
 ): StepResult {
 	if (isFlawlessMode(state.mode)) {
-		fail(state, cur, now);
+		fail(state, cur, now, event.given);
 		return { state, feedback: { outcome: 'wrong', failed: true }, events: [event] };
 	}
 	cur.wrong += 1;
@@ -351,17 +370,55 @@ function missFlash(
 	return { state, feedback: { outcome: 'wrong' }, events: [event] };
 }
 
+/** The presentation of the failed step with the wrong answer in the gap, struck through. */
+function failedPresentation(def: RunTaskDef, at: NonNullable<RunState['failedAt']>): Presentation {
+	const { question, parts, speech } = formatOf(def.content).present(def.content, {
+		step: at.step,
+		filled: at.filled
+	});
+	const struck = (p: SlotPart): SlotPart =>
+		p.kind === 'gap' && at.given !== null
+			? { kind: 'num', value: at.given, role: p.role, struck: true }
+			: p;
+	return {
+		question,
+		speech,
+		parts: parts.map((p): PresentationPart => {
+			if (p.kind === 'gap') return struck(p) as PresentationPart;
+			if (p.kind === 'num' && p.split)
+				return { ...p, split: [struck(p.split[0]), struck(p.split[1])] };
+			return p;
+		})
+	};
+}
+
 function failedTask(state: RunState): FailedTaskView | null {
 	const def = state.failedTaskId ? state.tasks[state.failedTaskId] : undefined;
 	if (state.status !== 'failed' || !def) return null;
+	const at = state.failedAt ?? { step: 0, filled: [], given: null };
 	const flash = flashOf(def);
-	if (flash) return { solved: '', solution: null, visual: flash, flash: true };
+	if (flash) {
+		return {
+			presentation: null,
+			steps: 1,
+			given: at.given,
+			solved: null,
+			solution: null,
+			visual: flash,
+			flash: true
+		};
+	}
 	const fmt = formatOf(def.content);
 	const last = fmt.steps(def.content) - 1;
+	const visual = fmt.hint(def.content, last)?.visual ?? null;
 	return {
-		solved: fmt.solved(def.content),
-		solution: fmt.solution(def.content, last),
-		visual: fmt.hint(def.content, last)?.visual ?? null
+		presentation: failedPresentation(def, at),
+		steps: last + 1,
+		given: at.given,
+		// with a picture (up to 100) the child works out the number from the picture
+		solved: visual ? null : fmt.solved(def.content),
+		solution: visual ? null : fmt.solution(def.content, last),
+		visual
 	};
 }
 
@@ -489,7 +546,7 @@ export function answer(
 	if (flash) return missFlash(state, cur, now, event);
 
 	if (isFlawlessMode(state.mode)) {
-		fail(state, cur, now);
+		fail(state, cur, now, value);
 		return { state, feedback: { outcome: 'wrong', failed: true }, events: [event] };
 	}
 
@@ -524,7 +581,7 @@ export function timeout(state: RunState, input: { key: string }, now: number): S
 	cur.timeouts += 1;
 	if (def.settings.onTimeout === 'wrong') {
 		if (isFlawlessMode(state.mode)) {
-			fail(state, cur, now);
+			fail(state, cur, now, null);
 			return { state, feedback: { outcome: 'timeout', failed: true }, events: [event] };
 		}
 		registerWrong(state, cur);

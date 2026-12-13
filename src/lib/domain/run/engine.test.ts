@@ -305,11 +305,41 @@ describe('run engine', () => {
 			});
 			expect(view(s, 0).failedTask).toBeNull();
 			answer(s, { key: key(s), value: '14', ms: 1 }, 100);
-			expect(view(s, 100).failedTask).toEqual({
-				solved: '8 + 7 = 15',
-				solution: '15',
+			expect(view(s, 100).failedTask).toMatchObject({
+				given: '14',
+				// a picture shows the solution: neither the equation nor the number
+				solved: null,
+				solution: null,
 				visual: { kind: 'field', a: 8, b: 7, op: '+' }
 			});
+		});
+
+		it('shows the task with the wrong answer struck through', () => {
+			const settings = { ...DEFAULT_SETTINGS };
+			const content: ArithmeticContent = {
+				format: 'arithmetic',
+				expr: { a: 8, op: '+', b: 7, gap: 'result' },
+				answer: 15
+			};
+			const s = createRun({
+				tasks: [{ id: 't', content, settings: pickTaskSettings(settings) }],
+				settings,
+				seed: 1,
+				now: 0,
+				mode: 'flawless'
+			});
+			answer(s, { key: key(s), value: '14', ms: 1 }, 100);
+			const parts = view(s, 100).failedTask!.presentation!.parts;
+			expect(parts.at(-1)).toEqual({ kind: 'num', value: '14', role: 'result', struck: true });
+			expect(JSON.stringify(parts)).not.toContain('15');
+		});
+
+		it('a timeout leaves the gap empty', () => {
+			const s = setup({ taskTimeLimit: 10, onTimeout: 'wrong' }, 3, 'flawless');
+			timeout(s, { key: key(s) }, 11_000);
+			const f = view(s, 11_000).failedTask!;
+			expect(f.given).toBeNull();
+			expect(f.presentation!.parts.at(-1)).toMatchObject({ kind: 'gap' });
 		});
 
 		it('a failed task above 100 has no picture', () => {
@@ -327,7 +357,12 @@ describe('run engine', () => {
 				mode: 'flawless'
 			});
 			answer(s, { key: key(s), value: '540', ms: 1 }, 100);
-			expect(view(s, 100).failedTask).toMatchObject({ solution: '550', visual: null });
+			expect(view(s, 100).failedTask).toMatchObject({
+				given: '540',
+				solved: '480 + 70 = 550',
+				solution: '550',
+				visual: null
+			});
 		});
 
 		it('a timeout counted as a mistake shows the task too', () => {

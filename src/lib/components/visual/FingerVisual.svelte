@@ -1,60 +1,41 @@
 <script lang="ts">
-	import { FINGER_PATTERNS, type Finger } from '#lib/domain/quantity.ts';
-
 	let { n, scale = 1 }: { n: number; scale?: number } = $props();
 
-	const pattern = $derived(FINGER_PATTERNS[n] ?? { left: [], right: [] });
-	const two = $derived(pattern.right.length > 0);
-	const hands = $derived(two ? 2 : 1);
-
-	const SKIN = '#f3c9a1';
-	const LINE = '#7a5535';
-	/** Base of a finger (x, y) and its length when stretched; the palm covers the base. */
-	const FINGERS: Record<Finger, { x: number; y: number; len: number; dx: number; dy: number }> = {
-		pinky: { x: 26, y: 84, len: 38, dx: 0, dy: -1 },
-		ring: { x: 44, y: 80, len: 50, dx: 0, dy: -1 },
-		middle: { x: 62, y: 78, len: 56, dx: 0, dy: -1 },
-		index: { x: 80, y: 80, len: 50, dx: 0, dy: -1 },
-		thumb: { x: 94, y: 112, len: 34, dx: 0.62, dy: -0.78 }
+	/** The pictures are drawn at one common scale, so a fist is smaller than two open hands. */
+	const IMAGES = import.meta.glob<string>('../../assets/fingers/*.webp', {
+		eager: true,
+		query: '?url',
+		import: 'default'
+	});
+	/** Size of the pictures in pixels at `scale` 1: width and height of the files × 0.5. */
+	const SIZES: Record<number, [number, number]> = {
+		0: [142, 208],
+		1: [213, 280],
+		2: [178, 291],
+		3: [156, 290],
+		4: [156, 306],
+		5: [191, 306],
+		6: [439, 313],
+		7: [425, 304],
+		8: [425, 304],
+		9: [371, 306],
+		10: [468, 299]
 	};
-	const ORDER: Finger[] = ['pinky', 'ring', 'middle', 'index', 'thumb'];
-	const FOLDED = 14;
 
-	function tip(f: Finger, up: boolean) {
-		const g = FINGERS[f];
-		const len = up ? g.len : FOLDED;
-		return { x1: g.x, y1: g.y, x2: g.x + g.dx * len, y2: g.y + g.dy * len };
-	}
+	const src = $derived(IMAGES[`../../assets/fingers/${n}.webp`]);
+	const size = $derived(SIZES[n] ?? SIZES[0]);
 </script>
 
 <div class="visual">
-	<!-- width/height are set explicitly: Safari collapses a viewBox-only SVG in a flex container -->
-	<svg
-		viewBox="0 0 {hands * 124} 140"
-		width={Math.round(hands * 124 * scale)}
-		height={Math.round(140 * scale)}
-		style:max-width={scale > 1 ? '100%' : undefined}
-		class="fingers"
-		role="img"
-		aria-label="Fingerbild"
-	>
-		{#each [pattern.left, pattern.right] as up, h (h)}
-			{#if h === 0 || two}
-				<g transform={h === 0 ? undefined : 'translate(248 0) scale(-1 1)'}>
-					{#each ORDER as f (f)}
-						{@const t = tip(f, up.includes(f))}
-						<line {...t} stroke={LINE} stroke-width="17" stroke-linecap="round" />
-					{/each}
-					<rect x="14" y="76" width="76" height="58" rx="18" fill={LINE} />
-					{#each ORDER as f (f)}
-						{@const t = tip(f, up.includes(f))}
-						<line {...t} stroke={SKIN} stroke-width="13" stroke-linecap="round" />
-					{/each}
-					<rect x="16" y="78" width="72" height="54" rx="16" fill={SKIN} />
-				</g>
-			{/if}
-		{/each}
-	</svg>
+	{#if src}
+		<img
+			{src}
+			alt="Fingerbild"
+			width={Math.round(size[0] * 0.5 * scale)}
+			height={Math.round(size[1] * 0.5 * scale)}
+			class="fingers"
+		/>
+	{/if}
 </div>
 
 <style>
@@ -64,12 +45,13 @@
 		display: flex;
 		justify-content: center;
 	}
-	svg {
+	img {
 		display: block;
 		flex: none;
 		max-width: min(24rem, 100%);
 		height: auto;
 		max-height: 40vh;
 		max-height: 40dvh;
+		object-fit: contain;
 	}
 </style>

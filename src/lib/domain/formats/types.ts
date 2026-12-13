@@ -69,7 +69,8 @@ export type PartRole = 'a' | 'b' | 'result' | 'part';
 
 /** A number or input slot; the parts of a decomposition below a number. */
 export type SlotPart =
-	| { kind: 'num'; value: string; role: PartRole }
+	/** `struck`: a wrong answer, shown crossed out. */
+	| { kind: 'num'; value: string; role: PartRole; struck?: true }
 	/** The input slot of the current step. */
 	| { kind: 'gap'; role: PartRole }
 	/** An input slot of a later step. */
@@ -77,7 +78,7 @@ export type SlotPart =
 
 export type PresentationPart =
 	/** `split` draws the two parts of this number in a branch below it. */
-	| { kind: 'num'; value: string; role: PartRole; split?: [SlotPart, SlotPart] }
+	| { kind: 'num'; value: string; role: PartRole; split?: [SlotPart, SlotPart]; struck?: true }
 	| { kind: 'op'; value: string }
 	| { kind: 'text'; value: string }
 	/** Continues in a new line; the new line starts with "=" below the first number. */

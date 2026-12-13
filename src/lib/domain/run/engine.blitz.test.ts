@@ -209,7 +209,10 @@ describe('quick recognition: races', () => {
 			const v = view(s, t);
 			expect(v.status).toBe('failed');
 			expect(v.failedTask).toEqual({
-				solved: '',
+				presentation: null,
+				steps: 1,
+				given: '4',
+				solved: null,
 				solution: null,
 				visual: { kind: 'quantity', n: 6, display: 'dice' },
 				flash: true
@@ -223,6 +226,7 @@ describe('quick recognition: races', () => {
 		const r = unknown(s, { key: key(s) }, t);
 		expect(r.feedback).toMatchObject({ failed: true });
 		expect(view(s, t).status).toBe('failed');
+		expect(view(s, t).failedTask).toMatchObject({ given: null, flash: true });
 	});
 
 	it('time race: mistakes are allowed', () => {

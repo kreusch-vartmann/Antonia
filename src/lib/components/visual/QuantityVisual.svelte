@@ -50,7 +50,8 @@
 		width: auto;
 		align-items: center;
 	}
-	.quantity.small :global(svg) {
+	.quantity.small :global(svg),
+	.quantity.small :global(img) {
 		max-height: 4.5rem;
 		width: auto;
 	}

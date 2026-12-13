@@ -160,12 +160,18 @@ test('child races and finishes', async ({ page }) => {
 	await page.getByRole('button', { name: '9', exact: true }).click();
 	await page.getByRole('button', { name: 'Fertig' }).click();
 	await expect(page.getByText('Motorschaden!')).toBeVisible();
-	await expect(page.getByText('1 · 5 = 5', { exact: true })).toHaveCount(0);
+	// the mistake is shown, the wrong number struck through; the solution is still hidden
+	await expect(page.getByText('1 · 5 = 9', { exact: true })).toBeVisible();
+	await expect(page.locator('.struck')).toHaveText('9');
+	const picture = page.getByRole('img', { name: '1 Reihen mit je 5 Punkten' });
+	await expect(picture).toHaveCount(0);
 	const brain = page.getByRole('button', { name: 'Merk dir das!' });
 	await expect(brain).toHaveAttribute('aria-expanded', 'false');
 	await brain.click();
 	await expect(brain).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.getByText('1 · 5 = 5', { exact: true })).toBeVisible();
+	// up to 100 only the picture, neither equation nor number
+	await expect(picture).toBeVisible();
+	await expect(page.getByText('1 · 5 = 5', { exact: true })).toHaveCount(0);
 	await a11y(page);
 });
 

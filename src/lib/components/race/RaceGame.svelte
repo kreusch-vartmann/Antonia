@@ -27,7 +27,7 @@
 	import { newActionId, sendAction } from '#lib/client/runApi.ts';
 	import type { RunPayload } from '#lib/server/services/runs.ts';
 	import type { Feedback } from '#lib/domain/run/engine.ts';
-	import type { PresentationPart } from '#lib/domain/formats/types.ts';
+	import type { Presentation, PresentationPart } from '#lib/domain/formats/types.ts';
 	import { PLACE_COLOR_HEX, digitPlaces, type Place } from '#lib/domain/colors.ts';
 
 	interface Props {
@@ -53,16 +53,15 @@
 
 	const view = $derived(payload.view);
 	const cur = $derived(view.current);
-	const hasSplit = $derived(!!cur?.presentation.parts.some((p) => p.kind === 'num' && p.split));
 	/** The expression split at its line breaks (a decomposition as a new equation has two lines). */
-	const lines = $derived.by(() => {
+	function linesOf(parts: PresentationPart[]): PresentationPart[][] {
 		const out: PresentationPart[][] = [[]];
-		for (const p of cur?.presentation.parts ?? []) {
+		for (const p of parts) {
 			if (p.kind === 'break') out.push([]);
 			else out[out.length - 1].push(p);
 		}
 		return out;
-	});
+	}
 	const settings = $derived(payload.settings);
 	// reading aloud is only offered where there is text; plain equations and numbers are not read
 	const taskHasText = $derived(!cur?.flash && !!cur?.presentation.question?.trim());
@@ -530,11 +529,19 @@
 						<p class="big-text">Motorschaden!</p>
 						<p>{FAILED_TEXT}</p>
 						{#if view.failedTask?.flash}
+							{#if view.failedTask.given}
+								<p class="failed-given">
+									Du hast <span class="num struck">{view.failedTask.given}</span> getippt.
+								</p>
+							{/if}
 							<p>Schau dir die Menge noch einmal genau an.</p>
 							{#if view.failedTask.visual}
 								<HintVisual visual={view.failedTask.visual} display={settings} />
 							{/if}
 						{:else if view.failedTask}
+							{#if view.failedTask.presentation}
+								{@render expression(view.failedTask.presentation, view.failedTask.steps)}
+							{/if}
 							<IconButton
 								icon="brain"
 								label="Merk dir das!"
@@ -544,12 +551,13 @@
 							/>
 							{#if showFailed}
 								<div class="hint solution failed-task" aria-live="polite">
-									<p>
-										Das ist die richtige Lösung:
-										<strong class="sol">{view.failedTask.solved}</strong>
-									</p>
 									{#if view.failedTask.visual}
 										<HintVisual visual={view.failedTask.visual} display={settings} />
+									{:else if view.failedTask.solved}
+										<p>
+											Das ist die richtige Lösung:
+											<strong class="sol">{view.failedTask.solved}</strong>
+										</p>
 									{/if}
 								</div>
 							{/if}
@@ -681,46 +689,7 @@
 						{#if cur.presentation.question}
 							<p class="question">{cur.presentation.question}</p>
 						{/if}
-						<p
-							class="expr colors-{settings.numberColors}"
-							class:boxed={cur.steps > 1}
-							class:with-split={hasSplit}
-							class:long={lines.length > 1}
-							aria-live="polite"
-						>
-							{#each lines as line, li (li)}
-								<span class="line" class:hang={lines.length > 1 && li === 0}>
-									{#each line as part, i (i)}
-										{#if part.kind === 'num' && part.split}
-											<span class="num role-{part.role}"
-												>{part.value}<span class="split"
-													><svg
-														class="branch"
-														viewBox="0 0 100 20"
-														preserveAspectRatio="none"
-														aria-hidden="true"
-														><path
-															d="M50 0 L25 20 M50 0 L75 20"
-															stroke="currentColor"
-															stroke-width="3"
-															vector-effect="non-scaling-stroke"
-															fill="none"
-														/></svg
-													><span class="split-parts"
-														>{@render cell(part.split[0])}{@render cell(part.split[1])}</span
-													></span
-												></span
-											>
-										{:else}
-											{@render cell(part)}
-										{/if}
-										<!-- space keeps the text readable for screen readers and tests; flex ignores it -->
-										<!-- eslint-disable-next-line svelte/no-useless-mustaches -->
-										{' '}
-									{/each}
-								</span>
-							{/each}
-						</p>
+						{@render expression(cur.presentation, cur.steps)}
 						{#if settings.readAloud !== 'off' && taskHasText}
 							<button
 								class="btn small speak"
@@ -856,6 +825,51 @@
 	</div>
 </div>
 
+{#snippet expression(presentation: Presentation, steps: number)}
+	{@const lines = linesOf(presentation.parts)}
+	{@const hasSplit = presentation.parts.some((p) => p.kind === 'num' && p.split)}
+	<p
+		class="expr colors-{settings.numberColors}"
+		class:boxed={steps > 1}
+		class:with-split={hasSplit}
+		class:long={lines.length > 1}
+		aria-live="polite"
+	>
+		{#each lines as line, li (li)}
+			<span class="line" class:hang={lines.length > 1 && li === 0}>
+				{#each line as part, i (i)}
+					{#if part.kind === 'num' && part.split}
+						<span class="num role-{part.role}"
+							>{part.value}<span class="split"
+								><svg
+									class="branch"
+									viewBox="0 0 100 20"
+									preserveAspectRatio="none"
+									aria-hidden="true"
+									><path
+										d="M50 0 L25 20 M50 0 L75 20"
+										stroke="currentColor"
+										stroke-width="3"
+										vector-effect="non-scaling-stroke"
+										fill="none"
+									/></svg
+								><span class="split-parts"
+									>{@render cell(part.split[0])}{@render cell(part.split[1])}</span
+								></span
+							></span
+						>
+					{:else}
+						{@render cell(part)}
+					{/if}
+					<!-- space keeps the text readable for screen readers and tests; flex ignores it -->
+					<!-- eslint-disable-next-line svelte/no-useless-mustaches -->
+					{' '}
+				{/each}
+			</span>
+		{/each}
+	</p>
+{/snippet}
+
 {#snippet cell(part: PresentationPart)}
 	{#if part.kind === 'gap'}
 		<span class="gap role-{part.role}" class:filled={input !== ''} aria-label="Antwort"
@@ -864,7 +878,7 @@
 	{:else if part.kind === 'blank'}
 		<span class="blank role-{part.role}" aria-hidden="true"></span>
 	{:else if part.kind === 'num'}
-		<span class="num role-{part.role}"
+		<span class="num role-{part.role}" class:struck={part.struck}
 			>{#if settings.numberColors === 'placeValue'}{#each digitPlaces(part.value) as d, di (di)}<span
 						style:color={d.place ? PLACE_COLOR_HEX[placeKey[d.place]].text : undefined}
 						>{d.digit}</span
@@ -1069,6 +1083,11 @@
 	}
 	.num {
 		position: relative;
+	}
+	.struck {
+		text-decoration: line-through;
+		text-decoration-thickness: 0.12em;
+		text-decoration-color: #c62828;
 	}
 	.expr.with-split {
 		padding-bottom: 2.4em;
