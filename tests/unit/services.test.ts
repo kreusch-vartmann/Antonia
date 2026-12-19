@@ -1289,3 +1289,45 @@ describe('assignment overview', () => {
 		expect(await assignmentOverview(db, other)).toEqual({});
 	});
 });
+
+describe('assign with per-child target times', () => {
+	it('stores the target time per child and validates it for "Gegen die Zeit"', async () => {
+		const t = await teacher();
+		const a = await createStudent(db, t, {
+			firstName: 'Mia',
+			username: 'mia',
+			password: 'sonne12'
+		});
+		const b = await createStudent(db, t, {
+			firstName: 'Tom',
+			username: 'tom',
+			password: 'abcd'
+		});
+		const ids = await createTasks(db, t, [
+			{ content: { format: 'arithmetic', expr: { a: 3, op: '+', b: 4, gap: 'result' }, answer: 7 } }
+		]);
+		const setId = await createSet(db, t, { name: 'Plus', taskIds: ids });
+		await assign(db, t, {
+			setId,
+			studentIds: [a, b],
+			modes: ['normal', 'time'],
+			targetTimes: { [a]: 40, [b]: 55 }
+		});
+		const rows = await db
+			.select()
+			.from(schema.assignment)
+			.where(eq(schema.assignment.setId, setId));
+		const byStudent = new Map(rows.map((r) => [r.studentId, r]));
+		expect((byStudent.get(a)!.settings as { targetTime: number }).targetTime).toBe(40);
+		expect((byStudent.get(b)!.settings as { targetTime: number }).targetTime).toBe(55);
+		// one child without a target time is not allowed with "time"
+		await expect(
+			assign(db, t, {
+				setId,
+				studentIds: [a, b],
+				modes: ['time'],
+				targetTimes: { [a]: 40, [b]: 0 }
+			})
+		).rejects.toBeInstanceOf(ValidationError);
+	});
+});

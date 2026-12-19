@@ -50,7 +50,9 @@
 			selected={a.assignment.modes}
 			targetTime={a.assignment.settings.targetTime}
 			taskCount={data.taskCount}
+			inputCount={data.inputCount}
 			rounds={data.effective.values.rounds}
+			kids={[{ id: a.student.id, name: fullName(a.student), typicalMs: data.typicalMs }]}
 		/>
 		<SettingsEditor
 			level="assignment"

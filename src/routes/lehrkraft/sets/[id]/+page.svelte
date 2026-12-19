@@ -16,6 +16,12 @@
 	let selectedStudents = $state<string[]>([]);
 	const sections = $derived(sectionsByClass(data.students, data.groups));
 	const forAssignment = $derived(resolveSettings({ set: data.set.settings }));
+	const kids = $derived(
+		selectedStudents.flatMap((id) => {
+			const s = data.students.find((x) => x.id === id);
+			return s ? [{ id, name: fullName(s), typicalMs: data.typical[id] ?? null }] : [];
+		})
+	);
 	const keep =
 		() =>
 		async ({ update }: { update: (o?: { reset?: boolean }) => Promise<void> }) =>
@@ -195,7 +201,12 @@
 				<label class="field"><span>Bis (optional)</span><input type="date" name="endsOn" /></label>
 			</div>
 			{#key pickerKey}
-				<ModePicker taskCount={data.items.length} rounds={forAssignment.values.rounds} />
+				<ModePicker
+					taskCount={data.items.length}
+					inputCount={data.inputCount}
+					rounds={forAssignment.values.rounds}
+					{kids}
+				/>
 			{/key}
 			<SettingsEditor
 				level="assignment"

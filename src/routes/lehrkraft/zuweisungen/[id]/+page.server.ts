@@ -11,6 +11,8 @@ import {
 import { guarded, isUuid, str, strs } from '#lib/server/forms.ts';
 import { layerFromForm, resolveSettings } from '#lib/domain/settings.ts';
 import { cleanModes } from '#lib/domain/modes.ts';
+import { inputCount } from '#lib/domain/timing.ts';
+import { typicalInputMs } from '#lib/server/services/timing.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const teacherId = requireTeacher(event);
@@ -23,8 +25,17 @@ export const load: PageServerLoad = async (event) => {
 		student: a.student.settings,
 		assignment: a.assignment.settings
 	});
-	const taskCount = (await getSetItems(db(), a.set.id)).length;
-	return { a, below, effective, taskCount };
+	const items = await getSetItems(db(), a.set.id);
+	const typicalMs =
+		(await typicalInputMs(db(), teacherId, [a.student.id])).get(a.student.id) ?? null;
+	return {
+		a,
+		below,
+		effective,
+		taskCount: items.length,
+		inputCount: inputCount(items.map((i) => i.task.content)),
+		typicalMs
+	};
 };
 
 export const actions: Actions = {

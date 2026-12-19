@@ -353,13 +353,11 @@ export async function assign(
 		settings?: SettingsLayer;
 		/** Allowed race modes (default: all). */
 		modes?: RunMode[];
+		/** Target time in seconds per child (overrides settings.targetTime for that child). */
+		targetTimes?: Record<string, number>;
 	}
 ) {
-	const targetTime = sanitizeLayer(input.settings ?? {}).targetTime ?? 0;
-	const modes =
-		input.modes === undefined
-			? ([...RUN_MODES].filter((m) => m !== 'time' || targetTime > 0) as RunMode[])
-			: requireModes(input.modes, targetTime);
+	const base = sanitizeLayer(input.settings ?? {});
 	const set = await getSet(db, teacherId, input.setId);
 	if (!set) throw new ValidationError('Set nicht gefunden.');
 	const startsOn = cleanDate(input.startsOn);
@@ -373,6 +371,16 @@ export async function assign(
 		.from(student)
 		.where(and(canSeeStudent(teacherId), inArray(student.id, ids)));
 	if (owned.length !== ids.length) throw new ValidationError('Unbekanntes Kind.');
+	const layerFor = (id: string): SettingsLayer => {
+		const t = input.targetTimes?.[id];
+		return t === undefined ? base : sanitizeLayer({ ...base, targetTime: t });
+	};
+	// "Gegen die Zeit" needs a target time for every child
+	const minTarget = Math.min(...ids.map((id) => layerFor(id).targetTime ?? 0));
+	const modes =
+		input.modes === undefined
+			? ([...RUN_MODES].filter((m) => m !== 'time' || minTarget > 0) as RunMode[])
+			: requireModes(input.modes, minTarget);
 	await db.insert(assignment).values(
 		ids.map((studentId) => ({
 			setId: input.setId,
@@ -380,7 +388,7 @@ export async function assign(
 			startsOn,
 			endsOn,
 			modes,
-			settings: sanitizeLayer(input.settings ?? {})
+			settings: layerFor(studentId)
 		}))
 	);
 }

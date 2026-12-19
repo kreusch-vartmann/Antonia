@@ -18,19 +18,28 @@ import { updatePreferences } from '#lib/server/services/preferences.ts';
 import { cleanModes } from '#lib/domain/modes.ts';
 import { formatOf } from '#lib/domain/formats/index.ts';
 import { contentKind } from '#lib/domain/numberRange.ts';
+import { inputCount } from '#lib/domain/timing.ts';
+import { typicalInputMs } from '#lib/server/services/timing.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const teacherId = requireTeacher(event);
 	if (!isUuid(event.params.id)) error(404, 'Nicht gefunden');
 	const set = await getSet(db(), teacherId, event.params.id);
 	if (!set) error(404, 'Nicht gefunden');
-	const [items, assignments, students, groups] = await Promise.all([
+	const students = await listStudents(db(), teacherId);
+	const [items, assignments, groups, typical] = await Promise.all([
 		getSetItems(db(), set.id),
 		listAssignmentsForSet(db(), teacherId, set.id),
-		listStudents(db(), teacherId),
-		listGroups(db(), teacherId)
+		listGroups(db(), teacherId),
+		typicalInputMs(
+			db(),
+			teacherId,
+			students.map((s) => s.id)
+		)
 	]);
 	return {
+		inputCount: inputCount(items.map((i) => i.task.content)),
+		typical: Object.fromEntries(typical),
 		set,
 		kind: contentKind(items.map((i) => i.task.content)),
 		items: items.map((i) => ({
@@ -109,13 +118,25 @@ export const actions: Actions = {
 		const teacherId = requireTeacher(event);
 		const form = await event.request.formData();
 		return guarded(async () => {
+			const studentIds = strs(form, 'studentId').filter(isUuid);
+			// with "each" the target time is suggested per child and sent as t.<studentId>
+			const targetTimes =
+				str(form, 'targetMode') === 'each'
+					? Object.fromEntries(
+							studentIds.map((id) => [
+								id,
+								Math.max(0, Math.round(Number(str(form, `t.${id}`)) || 0))
+							])
+						)
+					: undefined;
 			await assign(db(), teacherId, {
 				setId: event.params.id,
-				studentIds: strs(form, 'studentId').filter(isUuid),
+				studentIds,
 				startsOn: str(form, 'startsOn') || null,
 				endsOn: str(form, 'endsOn') || null,
 				settings: layerFromForm(form),
-				modes: cleanModes(strs(form, 'mode'))
+				modes: cleanModes(strs(form, 'mode')),
+				targetTimes
 			});
 			return { saved: 'assign' };
 		});
