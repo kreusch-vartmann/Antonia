@@ -58,9 +58,9 @@ describe('target time suggestion', () => {
 		expect(suggestTargetSeconds(0, 10, 10)).toBe(120);
 	});
 
-	it('is typical time × inputs × 1.1, rounded up to whole seconds', () => {
-		expect(suggestTargetSeconds(2000, 10, 10)).toBe(22);
-		expect(suggestTargetSeconds(2050, 7, 7)).toBe(16);
+	it('is typical time × inputs × 2, rounded up to whole seconds', () => {
+		expect(suggestTargetSeconds(2000, 10, 10)).toBe(40);
+		expect(suggestTargetSeconds(2050, 7, 7)).toBe(29);
 		expect(suggestTargetSeconds(100, 1, 1)).toBe(10); // minimum
 	});
 });

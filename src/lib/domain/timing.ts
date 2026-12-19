@@ -4,8 +4,8 @@ import { formatOf } from './formats/index';
 
 /** Months of data used for the typical time per input (target time suggestion). */
 export const TYPICAL_TIME_MONTHS = 12;
-/** Buffer on top of the typical time for the race against the clock. */
-export const TARGET_BUFFER = 1.1;
+/** Factor on top of the typical time for the race against the clock (generous, so the child is not rushed). */
+export const TARGET_BUFFER = 2;
 
 /**
  * Whether the times of a run count for the typical time per input: finished runs and runs
@@ -27,7 +27,7 @@ export function defaultTargetSeconds(tasks: number): number {
 	return tasks > 0 ? Math.max(30, Math.round((tasks * 12) / 15) * 15) : 0;
 }
 
-/** Target time in seconds: typical time per input × inputs × 1.1, rounded up. */
+/** Target time in seconds: typical time per input × inputs × 2, rounded up. */
 export function suggestTargetSeconds(
 	typicalMs: number | null,
 	inputs: number,

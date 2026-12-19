@@ -91,7 +91,7 @@ Der Container läuft als Nicht-root-Benutzer.
    Gegen die Zeit, Bestzeit jagen; beim Zuweisen sind alle angehakt). „Gegen die Zeit“
    erscheint nur mit eingetragener Zielzeit; der Vorschlag errechnet sich aus der **typischen
    Zeit pro Eingabe** des Kindes (Median der letzten 12 Monate, abgebrochene und von der
-   Wertung genommene Rennen zählen nicht) mal der Zahl der Eingaben mal 1,1. Bei mehreren
+   Wertung genommene Rennen zählen nicht) mal der Zahl der Eingaben mal 2. Bei mehreren
    Kindern kann die Zielzeit einzeln je Kind oder gleich für alle (Durchschnitt) sein.
    „Bestzeit jagen“ (nur zusammen mit „Fehlerfrei“) ist eine fehlerfreie Fahrt gegen die eigene
    Bestzeit mit Geisterauto; sie ist für das Kind gesperrt, bis es „Fehlerfrei“ einmal

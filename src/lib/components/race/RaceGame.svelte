@@ -96,6 +96,13 @@
 			view.result.durationMs < best.durationMs
 	);
 
+	// Height of everything above the keypad only ever grows during a race, so the keypad stays put.
+	let upperHeight = $state(0);
+	let upperMin = $state(0);
+	$effect(() => {
+		if (upperHeight > upperMin) upperMin = upperHeight;
+	});
+
 	// Timing (client clock relative to server snapshot)
 	let receivedAt = $state(performance.now());
 	let now = $state(performance.now());
@@ -242,6 +249,7 @@
 			short = mqShort.matches;
 			small = mqSmall.matches;
 			tiny = mqTiny.matches;
+			requestAnimationFrame(() => requestAnimationFrame(() => (upperMin = 0)));
 		};
 		update();
 		const all = [mqWide, mqShort, mqSmall, mqTiny];
@@ -656,114 +664,120 @@
 					</div>
 				</div>
 			{:else if cur}
-				{#if cur.flash && flashPhase !== 'answer'}
-					<div class="task stage">
-						{#if flashPhase === 'ready'}
-							<p class="question">Schau genau hin!</p>
-							<IconButton
-								icon="eye"
-								label="Zeigen"
-								primary
-								large
-								disabled={busy}
-								onclick={showPicture}
-							/>
+				<div class="upper" style:min-height="{upperMin}px">
+					<div class="upper-inner" bind:clientHeight={upperHeight}>
+						{#if cur.flash && flashPhase !== 'answer'}
+							<div class="task stage">
+								{#if flashPhase === 'ready'}
+									<p class="question">Schau genau hin!</p>
+									<IconButton
+										icon="eye"
+										label="Zeigen"
+										primary
+										large
+										disabled={busy}
+										onclick={showPicture}
+									/>
+								{:else}
+									{#if cur.flash.visual}
+										<HintVisual visual={cur.flash.visual} display={settings} />
+									{/if}
+									{#if flashPhase === 'revealed'}
+										<IconButton
+											icon="play"
+											label="Weiter"
+											primary
+											large
+											disabled={busy}
+											onclick={goOn}
+										/>
+									{/if}
+								{/if}
+							</div>
 						{:else}
-							{#if cur.flash.visual}
-								<HintVisual visual={cur.flash.visual} display={settings} />
-							{/if}
-							{#if flashPhase === 'revealed'}
-								<IconButton
-									icon="play"
-									label="Weiter"
-									primary
-									large
-									disabled={busy}
-									onclick={goOn}
-								/>
-							{/if}
+							<div class="task">
+								{#if cur.presentation.question}
+									<p class="question">{cur.presentation.question}</p>
+								{/if}
+								{@render expression(cur.presentation, cur.steps)}
+								{#if settings.readAloud !== 'off' && taskHasText}
+									<button
+										class="btn small speak"
+										disabled={$speechBroken}
+										onclick={() => speak(cur.presentation.speech)}
+										aria-label="Aufgabe vorlesen"><Icon name="speaker" /> Vorlesen</button
+									>
+									{#if $speechSilent}
+										<p class="muted small">
+											Vorlesen klappt auf diesem Gerät gerade nicht. Ist der Ton an?
+										</p>
+									{/if}
+								{/if}
+							</div>
 						{/if}
-					</div>
-				{:else}
-					<div class="task">
-						{#if cur.presentation.question}
-							<p class="question">{cur.presentation.question}</p>
-						{/if}
-						{@render expression(cur.presentation, cur.steps)}
-						{#if settings.readAloud !== 'off' && taskHasText}
-							<button
-								class="btn small speak"
-								disabled={$speechBroken}
-								onclick={() => speak(cur.presentation.speech)}
-								aria-label="Aufgabe vorlesen"><Icon name="speaker" /> Vorlesen</button
+
+						{#if taskRemaining !== null && settings.showTimer}
+							{@const ratio = Math.max(0, taskRemaining / (cur.taskTimeLimit * 1000))}
+							<div
+								class="fuel"
+								role="progressbar"
+								aria-label="Zeit für diese Aufgabe"
+								aria-valuenow={Math.round(ratio * 100)}
+								aria-valuemin="0"
+								aria-valuemax="100"
 							>
-							{#if $speechSilent}
-								<p class="muted small">
-									Vorlesen klappt auf diesem Gerät gerade nicht. Ist der Ton an?
+								<Icon name="fuel" />
+								<div class="fuel-bar"><div style="width: {ratio * 100}%"></div></div>
+							</div>
+						{/if}
+
+						<div class="feedback" aria-live="assertive">
+							{#if problem}
+								<p class="msg warn">{problem.text}</p>
+								{#if problem.kind !== 'offline'}
+									<IconButton icon="restart" label="Neu starten" large onclick={restartRun} />
+								{/if}
+							{:else if message}
+								<p class="msg {message.kind}">{message.text}</p>
+							{/if}
+							{#if lastWrong && !cur.solution && cur.answerFormat === 'keypad'}
+								<p class="muted small">Deine Antwort war: {lastWrong}</p>
+							{/if}
+						</div>
+
+						{#if cur.hint && !cur.solution}
+							<div class="hint">
+								<!-- the picture speaks for itself; there is only text where there is something to say -->
+								{#if cur.hint.text}
+									<p><strong>Tipp:</strong> {cur.hint.text}</p>
+								{/if}
+								{#if cur.hint.visual}<HintVisual visual={cur.hint.visual} display={settings} />{/if}
+								{#if settings.readAloud !== 'off' && cur.hint.text}
+									<button
+										class="btn small"
+										disabled={$speechBroken}
+										onclick={() => speak(cur.hint?.text ?? '')}
+										><Icon name="speaker" /> Tipp vorlesen</button
+									>
+								{/if}
+							</div>
+						{/if}
+						{#if cur.solution}
+							<div class="hint solution">
+								<p>
+									Die Lösung ist <strong class="sol">{cur.solution}</strong>. {cur.answerFormat ===
+									'keypad'
+										? 'Tippe sie ein.'
+										: 'Tippe sie an.'}
 								</p>
-							{/if}
+								{#if cur.hint?.visual}<HintVisual
+										visual={cur.hint.visual}
+										display={settings}
+									/>{/if}
+							</div>
 						{/if}
 					</div>
-				{/if}
-
-				{#if taskRemaining !== null && settings.showTimer}
-					{@const ratio = Math.max(0, taskRemaining / (cur.taskTimeLimit * 1000))}
-					<div
-						class="fuel"
-						role="progressbar"
-						aria-label="Zeit für diese Aufgabe"
-						aria-valuenow={Math.round(ratio * 100)}
-						aria-valuemin="0"
-						aria-valuemax="100"
-					>
-						<Icon name="fuel" />
-						<div class="fuel-bar"><div style="width: {ratio * 100}%"></div></div>
-					</div>
-				{/if}
-
-				<div class="feedback" aria-live="assertive">
-					{#if problem}
-						<p class="msg warn">{problem.text}</p>
-						{#if problem.kind !== 'offline'}
-							<IconButton icon="restart" label="Neu starten" large onclick={restartRun} />
-						{/if}
-					{:else if message}
-						<p class="msg {message.kind}">{message.text}</p>
-					{/if}
-					{#if lastWrong && !cur.solution && cur.answerFormat === 'keypad'}
-						<p class="muted small">Deine Antwort war: {lastWrong}</p>
-					{/if}
 				</div>
-
-				{#if cur.hint && !cur.solution}
-					<div class="hint">
-						<!-- the picture speaks for itself; there is only text where there is something to say -->
-						{#if cur.hint.text}
-							<p><strong>Tipp:</strong> {cur.hint.text}</p>
-						{/if}
-						{#if cur.hint.visual}<HintVisual visual={cur.hint.visual} display={settings} />{/if}
-						{#if settings.readAloud !== 'off' && cur.hint.text}
-							<button
-								class="btn small"
-								disabled={$speechBroken}
-								onclick={() => speak(cur.hint?.text ?? '')}
-								><Icon name="speaker" /> Tipp vorlesen</button
-							>
-						{/if}
-					</div>
-				{/if}
-				{#if cur.solution}
-					<div class="hint solution">
-						<p>
-							Die Lösung ist <strong class="sol">{cur.solution}</strong>. {cur.answerFormat ===
-							'keypad'
-								? 'Tippe sie ein.'
-								: 'Tippe sie an.'}
-						</p>
-						{#if cur.hint?.visual}<HintVisual visual={cur.hint.visual} display={settings} />{/if}
-					</div>
-				{/if}
-
 				{#if cur.answerFormat === 'choice' && cur.presentation.choices}
 					<div class="choices" class:veiled inert={veiled} aria-hidden={veiled || undefined}>
 						{#each cur.presentation.choices as c (c)}
@@ -945,10 +959,10 @@
 		padding: var(--space-2);
 	}
 	.lead {
-		margin: 0;
-		text-align: center;
-		font-weight: 700;
-		color: #23446e;
+		min-height: 3em;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 	}
 	.lead.me {
 		color: #1d6b3d;
@@ -1021,7 +1035,8 @@
 		padding: var(--space-4);
 		display: flex;
 		flex-direction: column;
-		gap: clamp(0.4rem, 1.5vh, 1rem);
+		--panel-gap: clamp(0.4rem, 1.5vh, 1rem);
+		gap: var(--panel-gap);
 		min-height: 0;
 	}
 	@media (min-height: 800px) {
@@ -1217,8 +1232,8 @@
 		background: #6aa84f;
 	}
 	.feedback {
-		min-height: 2.5rem;
-		min-height: clamp(1.6rem, 5vh, 2.5rem);
+		/* room for one message line (see .msg: 1.15em font, 1.5 line height, padding) so it does not push the keypad */
+		min-height: calc(1.725em + 1rem);
 		text-align: center;
 	}
 	.msg {
@@ -1260,14 +1275,11 @@
 		}
 		.panel {
 			padding: var(--space-2);
-			gap: 0.3rem;
+			--panel-gap: 0.3rem;
 		}
 		.key {
 			min-height: 2.6rem;
 			font-size: 1.3rem;
-		}
-		.feedback {
-			min-height: 1.5rem;
 		}
 		.legend {
 			display: none;
@@ -1307,14 +1319,8 @@
 		.track-wrap {
 			padding: var(--space-1);
 		}
-		.panel {
-			padding: var(--space-2);
-		}
 		.expr {
 			margin: 0;
-		}
-		.feedback {
-			min-height: 1.5rem;
 		}
 	}
 	.hint {
@@ -1334,6 +1340,11 @@
 	}
 	.solution .sol {
 		font-size: 1.6em;
+	}
+	.upper-inner {
+		display: flex;
+		flex-direction: column;
+		gap: var(--panel-gap);
 	}
 	.keypad {
 		display: grid;

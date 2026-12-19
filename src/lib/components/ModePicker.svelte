@@ -199,9 +199,9 @@
 					<p class="muted small">
 						{#if groupMs !== null && !many}
 							Vorschlag für {runInputs} Eingaben ({seconds(groupMs)} pro Eingabe bei {kids[0].name},
-							+ 10 %):
+							× 2):
 						{:else if groupMs !== null}
-							Vorschlag für {runInputs} Eingaben (Durchschnitt {seconds(groupMs)} pro Eingabe, + 10 %):
+							Vorschlag für {runInputs} Eingaben (Durchschnitt {seconds(groupMs)} pro Eingabe, × 2):
 						{:else}
 							Vorschlag für {runTasks} Aufgaben (ca. 12 s pro Aufgabe, noch keine Messwerte):
 						{/if}

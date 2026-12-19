@@ -1184,18 +1184,18 @@ describe('time per input, timing exclusion and target time suggestions', () => {
 				T + 1000 * ++n
 			);
 		}
-		// 3 tasks, 3 inputs, 2000 ms per input → ceil(2000*3*1.1/1000) = 7 → minimum 10 s
+		// 3 tasks, 3 inputs, 2000 ms per input → ceil(2000*3*2/1000) = 12 → above the minimum of 10 s
 		const other = await createStudent(db, t, {
 			firstName: 'Tom',
 			username: 'tom',
 			password: 'abcd'
 		});
 		const each = await suggestTargets(db, t, setId, [s, other], 'each');
-		expect(each[s]).toBe(10);
+		expect(each[s]).toBe(12);
 		expect(each[other]).toBe(suggestTargetSeconds(null, 3, 3)); // no data: 30 s
 		const same = await suggestTargets(db, t, setId, [s, other], 'same');
 		expect(same[s]).toBe(same[other]);
-		expect(same[s]).toBe(10); // average of 2000 ms and no data = 2000 ms
+		expect(same[s]).toBe(12); // average of 2000 ms and no data = 2000 ms
 	});
 
 	it('protects the timing exclusion against other teachers', async () => {
@@ -1384,7 +1384,7 @@ describe('quick assignment of several sets', () => {
 		// Mia's suggestion is based on her own time, Tom's on the default (no data)
 		const mia = assignments.filter((r) => r.studentId === a && r.setId === set2);
 		const tom = assignments.filter((r) => r.studentId === b && r.setId === set2);
-		expect((mia[0].settings as { targetTime: number }).targetTime).toBe(10); // ceil(2000*1*1.1/1000)=3 → min 10
+		expect((mia[0].settings as { targetTime: number }).targetTime).toBe(10); // ceil(2000*1*2/1000)=4 → min 10
 		expect((tom[0].settings as { targetTime: number }).targetTime).toBe(30); // default: 12 s per task
 	});
 });
