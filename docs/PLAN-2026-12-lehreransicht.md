@@ -1100,18 +1100,16 @@ Durchgänge aller Rennarten. Zurück-Navigation behält die aufgeklappten Eintr�
    	input.modes === undefined
    		? ([...RUN_MODES].filter((m) => m !== 'time' || minTarget > 0) as RunMode[])
    		: requireModes(input.modes, minTarget);
-   await db
-   	.insert(assignment)
-   	.values(
-   		ids.map((studentId) => ({
-   			setId: input.setId,
-   			studentId,
-   			startsOn,
-   			endsOn,
-   			modes,
-   			settings: layerFor(studentId)
-   		}))
-   	);
+   await db.insert(assignment).values(
+   	ids.map((studentId) => ({
+   		setId: input.setId,
+   		studentId,
+   		startsOn,
+   		endsOn,
+   		modes,
+   		settings: layerFor(studentId)
+   	}))
+   );
    ```
 3. Servertest: `assign(db, t, { setId, studentIds: [a, b], modes: ['normal', 'time'], targetTimes: { [a]: 40, [b]: 55 } })`
    → beide Zuweisungen haben die jeweilige `settings.targetTime`; mit `targetTimes: { [a]: 40, [b]: 0 }`

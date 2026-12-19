@@ -1,9 +1,8 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db, requireTeacher } from '#lib/server/auth/guard.ts';
-import { runDetail } from '#lib/server/services/analytics.ts';
+import { runDetail, withLabels } from '#lib/server/services/analytics.ts';
 import { isUuid } from '#lib/server/forms.ts';
-import { formatOf } from '#lib/domain/formats/index.ts';
 
 export const load: PageServerLoad = async (event) => {
 	const teacherId = requireTeacher(event);
@@ -15,10 +14,6 @@ export const load: PageServerLoad = async (event) => {
 		setName: d.setName,
 		studentName: d.studentName,
 		studentId: d.studentId,
-		events: d.events.map((e) => ({
-			...e,
-			label: formatOf(e.taskSnapshot).label1(e.taskSnapshot),
-			solution: formatOf(e.taskSnapshot).solution(e.taskSnapshot)
-		}))
+		events: withLabels(d.events)
 	};
 };

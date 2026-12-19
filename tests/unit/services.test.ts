@@ -57,13 +57,23 @@ import { eq, sql } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 import { listTrophies, trophyDetail } from '#lib/server/services/trophies.ts';
 import type { RunMode } from '#lib/domain/modes.ts';
-import { exportCsv, overview, studentReport } from '#lib/server/services/analytics.ts';
+import { exportCsv, overview, studentReport, type Period } from '#lib/server/services/analytics.ts';
+import {
+	typicalInputMs,
+	setRunTimingExcluded,
+	suggestTargets
+} from '#lib/server/services/timing.ts';
+import { getPreferences, updatePreferences } from '#lib/server/services/preferences.ts';
+import { suggestTargetSeconds } from '#lib/domain/timing.ts';
 import { generateMultiplicationRow } from '#lib/domain/generators.ts';
 import { generateTotpSecret, totpAt } from '#lib/server/auth/totp.ts';
 import { schema } from '#lib/server/db/types.ts';
 import { createSession, destroyAllSessions, validateSession } from '#lib/server/auth/session.ts';
 
 const SECRET = 'x'.repeat(40);
+
+/** A period that contains every run, for the evaluation tests. */
+const ALL: Period = { from: '2000-01-01', to: '2999-12-31' };
 
 /** The visible calculation of the current task without the gap, e.g. "1 · 5 =". */
 function exprText(p: RunPayload): string {
@@ -257,14 +267,16 @@ describe('full flow: set → assignment → race → evaluation', () => {
 			runs: 1,
 			bestStars: 2
 		});
-		const ov = await overview(db, t);
-		expect(ov.find((o) => o.id === s)).toMatchObject({ runs14: 1, tasks14: 3, firstTry14: 2 });
+		const ov = await overview(db, t, ALL);
+		expect(ov.find((o) => o.id === s)).toMatchObject({ runs: 1, tasks: 3, firstTry: 2 });
 
-		const report = await studentReport(db, t, s);
+		const report = await studentReport(db, t, s, ALL);
 		expect(report.tasks).toBe(3);
 		expect(report.firstTry).toBe(2);
 		expect(report.patterns).toEqual([{ pattern: 'neighbor', count: 1 }]);
 		expect(report.runs[0]).toMatchObject({ status: 'finished', stars: 2, tasksTotal: 3 });
+		// median per input: the correct answers took 1000, 800 and 800 ms (the wrong one does not count)
+		expect(report.medianMs).toBe(800);
 
 		const csv = await exportCsv(db, t, [s]);
 		expect(csv.split('\r\n')[0]).toContain('Datum;Kind;Set;Aufgabe');
@@ -272,7 +284,7 @@ describe('full flow: set → assignment → race → evaluation', () => {
 
 		// deleting the child removes all results
 		await deleteStudent(db, t, s);
-		expect((await studentReport(db, t, s)).tasks).toBe(0);
+		expect((await studentReport(db, t, s, ALL)).tasks).toBe(0);
 	});
 });
 
@@ -754,7 +766,7 @@ describe('rounds, progress reset and bundled assignments', () => {
 			.where(eq(schema.answerEvent.runId, p.runId));
 		expect(events.filter((e) => e.round === 0)).toHaveLength(3);
 		expect(events.filter((e) => e.round === 1)).toHaveLength(3);
-		expect((await studentReport(db, t, s)).tasks).toBe(6);
+		expect((await studentReport(db, t, s, ALL)).tasks).toBe(6);
 	});
 
 	it('resets the progress of the child only, the evaluation keeps every run', async () => {
@@ -782,7 +794,7 @@ describe('rounds, progress reset and bundled assignments', () => {
 
 		// trophies and evaluation stay
 		expect(await listTrophies(db, s)).toHaveLength(2);
-		expect((await studentReport(db, t, s)).runs.length).toBeGreaterThanOrEqual(2);
+		expect((await studentReport(db, t, s, ALL)).runs.length).toBeGreaterThanOrEqual(2);
 
 		// a new run counts again
 		await finish(s, a.id, 'flawless', T + 400_000);
@@ -873,9 +885,10 @@ describe('decomposed tasks in a race', () => {
 			[1, 3, '5'],
 			[2, 3, '15']
 		]);
-		const report = await studentReport(db, t, s);
+		const report = await studentReport(db, t, s, ALL);
 		expect(report).toMatchObject({ tasks: 1, firstTry: 1 });
-		expect(report.medianMs).toBe(3000);
+		// median per input: the three steps took 1000 ms each
+		expect(report.medianMs).toBe(1000);
 
 		const [trophy] = await listTrophies(db, s);
 		const detail = await trophyDetail(db, s, trophy.id);
@@ -970,8 +983,8 @@ describe('roles, sharing and visible passwords', () => {
 		expect(races[0].assignments[0].editable).toBe(true);
 
 		// evaluates
-		expect((await overview(db, other)).map((o) => o.id)).toEqual([kid]);
-		expect(await studentReport(db, other, kid)).toMatchObject({ tasks: 0 });
+		expect((await overview(db, other, ALL)).map((o) => o.id)).toEqual([kid]);
+		expect(await studentReport(db, other, kid, ALL)).toMatchObject({ tasks: 0 });
 
 		// but cannot manage
 		await expect(requireOwner(db, other, kid)).rejects.toBeInstanceOf(ValidationError);
@@ -1050,5 +1063,165 @@ describe('roles, sharing and visible passwords', () => {
 		expect(await studentAccess(db, admin, kid)).toBeNull();
 		expect(await listShares(db, kid)).toHaveLength(0);
 		await expect(transferStudents(db, admin, other, other)).rejects.toBeInstanceOf(ValidationError);
+	});
+});
+
+describe('time per input, timing exclusion and target time suggestions', () => {
+	async function fixture() {
+		const t = await teacher();
+		const s = await createStudent(db, t, {
+			firstName: 'Mia',
+			username: 'mia',
+			password: 'sonne12'
+		});
+		const drafts = generateMultiplicationRow({ row: 5, from: 1, to: 3 });
+		const ids = await createTasks(
+			db,
+			t,
+			drafts.map((d) => ({ content: d.content, tags: d.tags, origin: d.origin }))
+		);
+		const setId = await createSet(db, t, { name: '5er-Reihe', taskIds: ids });
+		await assign(db, t, { setId, studentIds: [s] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		return { t, s, a, setId };
+	}
+
+	it('measures the median per confirmed input and skips aborted runs', async () => {
+		const { t, s, a } = await fixture();
+		const T = Date.now();
+		// finished run with inputs of 1000, 2000 and 3000 ms
+		let p: RunPayload = await startOrResumeRun(db, kv, s, a.id, 'normal', T);
+		const times = [1000, 2000, 3000];
+		let n = 0;
+		while (p.view.status === 'running') {
+			const value = String(eval(exprText(p).replace('·', '*').replace('=', '')));
+			p = await act(
+				db,
+				kv,
+				s,
+				p.runId,
+				{ type: 'answer', key: p.view.current!.key, value, ms: times[n++] ?? 1000 },
+				T + 1000 * (n + 1)
+			);
+		}
+		expect(p.view.status).toBe('finished');
+		expect((await typicalInputMs(db, t, [s])).get(s)).toBe(2000);
+		expect((await studentReport(db, t, s, ALL)).medianMs).toBe(2000);
+
+		// an aborted run with a slow input does not count
+		let q = await startOrResumeRun(db, kv, s, a.id, 'normal', T + 100_000);
+		q = await act(
+			db,
+			kv,
+			s,
+			q.runId,
+			{
+				type: 'answer',
+				key: q.view.current!.key,
+				value: String(eval(exprText(q).replace('·', '*').replace('=', ''))),
+				ms: 90_000
+			},
+			T + 101_000
+		);
+		q = await act(db, kv, s, q.runId, { type: 'abort' }, T + 102_000);
+		expect(q.view.status).toBe('aborted');
+		expect((await typicalInputMs(db, t, [s])).get(s)).toBe(2000);
+
+		// an engine failure in "Fehlerfrei" does count (flawless run: 4000 ms then wrong)
+		let f: RunPayload = await startOrResumeRun(db, kv, s, a.id, 'flawless', T + 200_000);
+		f = await act(
+			db,
+			kv,
+			s,
+			f.runId,
+			{
+				type: 'answer',
+				key: f.view.current!.key,
+				value: String(eval(exprText(f).replace('·', '*').replace('=', ''))),
+				ms: 4000
+			},
+			T + 201_000
+		);
+		f = await act(
+			db,
+			kv,
+			s,
+			f.runId,
+			{ type: 'answer', key: f.view.current!.key, value: '999', ms: 1000 },
+			T + 202_000
+		);
+		expect(f.view.status).toBe('failed');
+		expect((await typicalInputMs(db, t, [s])).get(s)).toBe(2500); // median of 1000,2000,3000,4000
+
+		// taking the run out of the evaluation restores the value
+		await setRunTimingExcluded(db, t, f.runId, true);
+		expect((await typicalInputMs(db, t, [s])).get(s)).toBe(2000);
+		const report = await studentReport(db, t, s, ALL);
+		expect(report.medianMs).toBe(2000);
+		expect(report.runs.find((r) => r.id === f.runId)).toMatchObject({
+			status: 'failed',
+			excludedFromTiming: true,
+			timingEligible: true
+		});
+		await setRunTimingExcluded(db, t, f.runId, false);
+		expect((await typicalInputMs(db, t, [s])).get(s)).toBe(2500);
+	});
+
+	it('suggests target times from the typical time per input', async () => {
+		const { t, s, a, setId } = await fixture();
+		const T = Date.now();
+		let p: RunPayload = await startOrResumeRun(db, kv, s, a.id, 'normal', T);
+		let n = 0;
+		while (p.view.status === 'running') {
+			const value = String(eval(exprText(p).replace('·', '*').replace('=', '')));
+			p = await act(
+				db,
+				kv,
+				s,
+				p.runId,
+				{ type: 'answer', key: p.view.current!.key, value, ms: 2000 },
+				T + 1000 * ++n
+			);
+		}
+		// 3 tasks, 3 inputs, 2000 ms per input → ceil(2000*3*1.1/1000) = 7 → minimum 10 s
+		const other = await createStudent(db, t, {
+			firstName: 'Tom',
+			username: 'tom',
+			password: 'abcd'
+		});
+		const each = await suggestTargets(db, t, setId, [s, other], 'each');
+		expect(each[s]).toBe(10);
+		expect(each[other]).toBe(suggestTargetSeconds(null, 3, 3)); // no data: 30 s
+		const same = await suggestTargets(db, t, setId, [s, other], 'same');
+		expect(same[s]).toBe(same[other]);
+		expect(same[s]).toBe(10); // average of 2000 ms and no data = 2000 ms
+	});
+
+	it('protects the timing exclusion against other teachers', async () => {
+		const { s, a } = await fixture();
+		const T = Date.now();
+		const p = await startOrResumeRun(db, kv, s, a.id, 'normal', T);
+		await act(db, kv, s, p.runId, { type: 'abort' }, T + 1000);
+		const other = await teacher('andere');
+		await expect(setRunTimingExcluded(db, other, p.runId, true)).rejects.toBeInstanceOf(
+			ValidationError
+		);
+		const [row] = await db.select().from(schema.run).where(eq(schema.run.id, p.runId));
+		expect(row.excludedFromTiming).toBe(false);
+	});
+});
+
+describe('evaluation period preference', () => {
+	it('survives updates of other preference keys', async () => {
+		const t = await teacher();
+		await updatePreferences(db, t, {
+			evaluationPeriod: { kind: 'range', from: '2026-11-01', to: 'today' }
+		});
+		await updatePreferences(db, t, { headingOrder: [] });
+		expect(await getPreferences(db, t)).toMatchObject({
+			evaluationPeriod: { kind: 'range', from: '2026-11-01', to: 'today' }
+		});
+		await updatePreferences(db, t, { evaluationPeriod: { kind: 'last7' } });
+		expect((await getPreferences(db, t)).evaluationPeriod).toEqual({ kind: 'last7' });
 	});
 });

@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/types';
 import { schema } from '../db/types';
 import type { TeacherPreferences } from '#lib/domain/preferences.ts';
+import { parsePeriodChoice } from '#lib/domain/period.ts';
 import { DISPLAY_KEYS, sanitizeLayer, type SettingsLayer } from '#lib/domain/settings.ts';
 
 const { teacher } = schema;
@@ -24,7 +25,9 @@ export async function getPreferences(db: Db, teacherId: string): Promise<Teacher
 		setDefaults: displayLayer(p.setDefaults ?? {}),
 		headingOrder: Array.isArray(p.headingOrder)
 			? p.headingOrder.filter((k): k is string => typeof k === 'string').slice(0, 200)
-			: undefined
+			: undefined,
+		// kept on read so updatePreferences does not drop it when merging other keys
+		evaluationPeriod: parsePeriodChoice(p.evaluationPeriod) ?? undefined
 	};
 }
 

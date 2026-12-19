@@ -263,7 +263,9 @@ export const run = pgTable(
 		/** Snapshot of effective run-level settings. */
 		settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
 		/** Progress over time [[ms, fraction], ...] for the ghost car. */
-		timeline: jsonb('timeline').$type<[number, number][]>().notNull().default([])
+		timeline: jsonb('timeline').$type<[number, number][]>().notNull().default([]),
+		/** The teacher took the run out of the time evaluation (e.g. a break during the race). */
+		excludedFromTiming: boolean('excluded_from_timing').notNull().default(false)
 	},
 	(t) => [
 		index('run_student_idx').on(t.studentId, t.startedAt),

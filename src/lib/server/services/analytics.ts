@@ -1,17 +1,24 @@
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/types';
 import { schema } from '../db/types';
 import { formatOf } from '#lib/domain/formats/index.ts';
+import type { ResolvedPeriod } from '#lib/domain/period.ts';
+import { countsForTiming } from '#lib/domain/timing.ts';
+import type { RunMode } from '#lib/domain/modes.ts';
 import { canSeeStudent } from './access';
 
 const { run, answerEvent, student, taskSet } = schema;
 
-export interface Period {
+/** Evaluation period as concrete days (see src/lib/domain/period.ts). */
+export type Period = ResolvedPeriod;
+
+/** Optional period (e.g. for the CSV export URL parameters). */
+export interface CsvPeriod {
 	from?: string; // YYYY-MM-DD
 	to?: string;
 }
 
-function periodConds(p: Period) {
+function periodConds(p: CsvPeriod) {
 	const c = [];
 	if (p.from) c.push(gte(run.startedAt, new Date(`${p.from}T00:00:00`)));
 	if (p.to) c.push(lte(run.startedAt, new Date(`${p.to}T23:59:59`)));
@@ -34,7 +41,13 @@ function isoWeek(d: Date): string {
 	return `${y}-KW${String(w).padStart(2, '0')}`;
 }
 
-type EventRow = typeof answerEvent.$inferSelect & { startedAt: Date; setName: string };
+type EventRow = typeof answerEvent.$inferSelect & {
+	startedAt: Date;
+	setName: string;
+	runStatus: string;
+	runMode: RunMode;
+	runExcluded: boolean;
+};
 
 export interface FamilyStat {
 	family: string;
@@ -73,7 +86,6 @@ export function summarize(events: EventRow[]) {
 		if (first.presentation !== 1) continue; // repetitions are counted via errors only
 		// right on the first try in every step (tasks with several answers have several events)
 		const ok = list.every((e) => e.kind === 'answer' && e.correct && e.attempt === 1);
-		const correctMs = list.filter((e) => e.correct && e.ms != null).map((e) => e.ms as number);
 		const family = first.family ?? 'sonstige';
 		const f = fam.get(family) ?? { tasks: 0, firstTry: 0, ms: [], hint: 0, solution: 0 };
 		f.tasks++;
@@ -81,11 +93,6 @@ export function summarize(events: EventRow[]) {
 		if (ok) {
 			f.firstTry++;
 			firstTry++;
-		}
-		if (correctMs.length > 0) {
-			const total = correctMs.reduce((x, y) => x + y, 0);
-			f.ms.push(total);
-			allMs.push(total);
 		}
 		if (list.some((e) => e.hintShown)) f.hint++;
 		if (list.some((e) => e.solutionShown)) f.solution++;
@@ -102,6 +109,14 @@ export function summarize(events: EventRow[]) {
 		ws.tasks++;
 		if (ok) ws.firstTry++;
 		weekly.set(w, ws);
+	}
+	// typical time per input: every correct answer confirmed with the tick counts on its own
+	// (a decomposed task has several inputs), but only in runs that count for the time
+	for (const e of events) {
+		if (e.kind !== 'answer' || !e.correct || e.ms == null) continue;
+		if (!countsForTiming(e.runStatus, e.runMode, e.runExcluded)) continue;
+		allMs.push(e.ms);
+		fam.get(e.family ?? 'sonstige')?.ms.push(e.ms);
 	}
 	const patterns = new Map<string, number>();
 	for (const e of events) {
@@ -154,17 +169,31 @@ async function eventsFor(
 ): Promise<EventRow[]> {
 	if (studentIds.length === 0) return [];
 	const rows = await db
-		.select({ e: answerEvent, startedAt: run.startedAt, setName: taskSet.name })
+		.select({
+			e: answerEvent,
+			startedAt: run.startedAt,
+			setName: taskSet.name,
+			runStatus: run.status,
+			runMode: run.mode,
+			runExcluded: run.excludedFromTiming
+		})
 		.from(answerEvent)
 		.innerJoin(run, eq(run.id, answerEvent.runId))
 		.innerJoin(student, eq(student.id, run.studentId))
 		.innerJoin(taskSet, eq(taskSet.id, run.setId))
 		.where(and(canSeeStudent(teacherId), inArray(run.studentId, studentIds), ...periodConds(p)))
 		.orderBy(run.startedAt, answerEvent.seq);
-	return rows.map((r) => ({ ...r.e, startedAt: r.startedAt, setName: r.setName }));
+	return rows.map((r) => ({
+		...r.e,
+		startedAt: r.startedAt,
+		setName: r.setName,
+		runStatus: r.runStatus,
+		runMode: r.runMode,
+		runExcluded: r.runExcluded
+	}));
 }
 
-export async function studentReport(db: Db, teacherId: string, studentId: string, p: Period = {}) {
+export async function studentReport(db: Db, teacherId: string, studentId: string, p: Period) {
 	const events = await eventsFor(db, teacherId, [studentId], p);
 	const runs = await db
 		.select({
@@ -177,18 +206,25 @@ export async function studentReport(db: Db, teacherId: string, studentId: string
 			stars: run.stars,
 			tasksTotal: run.tasksTotal,
 			tasksDone: run.tasksDone,
-			firstTryCorrect: run.firstTryCorrect
+			firstTryCorrect: run.firstTryCorrect,
+			excludedFromTiming: run.excludedFromTiming
 		})
 		.from(run)
 		.innerJoin(taskSet, eq(taskSet.id, run.setId))
 		.innerJoin(student, eq(student.id, run.studentId))
 		.where(and(eq(run.studentId, studentId), canSeeStudent(teacherId), ...periodConds(p)))
 		.orderBy(desc(run.startedAt))
-		.limit(100);
-	return { ...summarize(events), runs };
+		.limit(300);
+	return {
+		...summarize(events),
+		runs: runs.map((r) => ({ ...r, timingEligible: countsForTiming(r.status, r.mode, false) }))
+	};
 }
 
-export async function overview(db: Db, teacherId: string) {
+export async function overview(db: Db, teacherId: string, p: Period) {
+	const from = new Date(`${p.from}T00:00:00`).toISOString();
+	const to = new Date(`${p.to}T23:59:59`).toISOString();
+	const inPeriod = sql`r.started_at >= ${from}::timestamptz and r.started_at <= ${to}::timestamptz`;
 	return db
 		.select({
 			id: student.id,
@@ -196,9 +232,9 @@ export async function overview(db: Db, teacherId: string) {
 			firstName: student.firstName,
 			lastName: student.lastName,
 			lastRun: sql<Date | null>`(select max(started_at) from run r where r.student_id = "student"."id")`,
-			runs14: sql<number>`(select count(*)::int from run r where r.student_id = "student"."id" and r.status in ('finished','timeUp') and r.started_at > now() - interval '14 days')`,
-			tasks14: sql<number>`(select coalesce(sum(tasks_total),0)::int from run r where r.student_id = "student"."id" and r.status in ('finished','timeUp') and r.started_at > now() - interval '14 days')`,
-			firstTry14: sql<number>`(select coalesce(sum(first_try_correct),0)::int from run r where r.student_id = "student"."id" and r.status in ('finished','timeUp') and r.started_at > now() - interval '14 days')`,
+			runs: sql<number>`(select count(*)::int from run r where r.student_id = "student"."id" and r.status in ('finished','timeUp') and ${inPeriod})`,
+			tasks: sql<number>`(select coalesce(sum(tasks_total),0)::int from run r where r.student_id = "student"."id" and r.status in ('finished','timeUp') and ${inPeriod})`,
+			firstTry: sql<number>`(select coalesce(sum(first_try_correct),0)::int from run r where r.student_id = "student"."id" and r.status in ('finished','timeUp') and ${inPeriod})`,
 			openAssignments: sql<number>`(select count(*)::int from assignment a where a.student_id = "student"."id" and a.archived = false and (a.ends_on is null or a.ends_on >= current_date))`
 		})
 		.from(student)
@@ -222,6 +258,70 @@ export async function runDetail(db: Db, teacherId: string, runId: string) {
 	return { ...r, events };
 }
 
+/** Task text and solution for the table of a run. */
+export function withLabels(events: (typeof answerEvent.$inferSelect)[]) {
+	return events.map((e) => ({
+		...e,
+		label: formatOf(e.taskSnapshot).label1(e.taskSnapshot),
+		solution: formatOf(e.taskSnapshot).solution(e.taskSnapshot)
+	}));
+}
+
+/**
+ * All finished passes of one child with one set (optionally one race mode), newest first,
+ * each with its answer events – for the assignment overview.
+ */
+export async function runsForStudentSet(
+	db: Db,
+	teacherId: string,
+	studentId: string,
+	setId: string,
+	mode: RunMode | null
+) {
+	const [s] = await db
+		.select({
+			id: student.id,
+			firstName: student.firstName,
+			lastName: student.lastName,
+			displayName: student.displayName
+		})
+		.from(student)
+		.where(and(eq(student.id, studentId), canSeeStudent(teacherId)));
+	if (!s) return null;
+	const [set] = await db.select({ name: taskSet.name }).from(taskSet).where(eq(taskSet.id, setId));
+	if (!set) return null;
+	const runs = await db
+		.select()
+		.from(run)
+		.where(
+			and(
+				eq(run.studentId, studentId),
+				eq(run.setId, setId),
+				ne(run.status, 'running'),
+				mode ? eq(run.mode, mode) : undefined
+			)
+		)
+		.orderBy(desc(run.startedAt))
+		.limit(50);
+	const events = runs.length
+		? await db
+				.select()
+				.from(answerEvent)
+				.where(
+					inArray(
+						answerEvent.runId,
+						runs.map((r) => r.id)
+					)
+				)
+				.orderBy(answerEvent.seq)
+		: [];
+	return {
+		student: s,
+		setName: set.name,
+		runs: runs.map((r) => ({ run: r, events: withLabels(events.filter((e) => e.runId === r.id)) }))
+	};
+}
+
 function csvCell(v: unknown): string {
 	if (v === null || v === undefined) return '';
 	let s = String(v);
@@ -231,7 +331,12 @@ function csvCell(v: unknown): string {
 }
 
 /** CSV (semicolon separated, for German Excel/LibreOffice). */
-export async function exportCsv(db: Db, teacherId: string, studentIds: string[], p: Period = {}) {
+export async function exportCsv(
+	db: Db,
+	teacherId: string,
+	studentIds: string[],
+	p: CsvPeriod = {}
+) {
 	const owned = studentIds.length
 		? await db
 				.select({ id: student.id, displayName: student.displayName })

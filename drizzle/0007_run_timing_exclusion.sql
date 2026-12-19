@@ -1,0 +1,1 @@
+ALTER TABLE "run" ADD COLUMN "excluded_from_timing" boolean DEFAULT false NOT NULL;
