@@ -34,5 +34,5 @@ export async function teacherLogin(page: Page) {
 		await page.getByLabel('Passwort', { exact: true }).fill(TEACHER.password);
 		await page.getByRole('button', { name: 'Anmelden' }).click();
 	}
-	await expect(page.getByRole('heading', { name: /Hallo/ })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Auswertung', exact: true })).toBeVisible();
 }

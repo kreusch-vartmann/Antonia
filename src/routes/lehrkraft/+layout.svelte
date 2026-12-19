@@ -5,17 +5,17 @@
 	let { data, children }: LayoutProps = $props();
 
 	const nav = $derived([
-		{ href: '/lehrkraft', label: 'Übersicht', exact: true },
+		{ href: '/lehrkraft/auswertung', label: 'Auswertung' },
+		{ href: '/lehrkraft/zuweisungen', label: 'Zuweisungen' },
 		{ href: '/lehrkraft/kinder', label: 'Kinder' },
 		{ href: '/lehrkraft/sets', label: 'Aufgabensets' },
-		{ href: '/lehrkraft/auswertung', label: 'Auswertung' },
 		...(data.isAdmin ? [{ href: '/lehrkraft/admin', label: 'Verwaltung' }] : []),
 		{ href: '/lehrkraft/konto', label: 'Konto' }
 	]);
 
-	function active(href: string, exact?: boolean) {
+	function active(href: string) {
 		const p = page.url.pathname;
-		return exact ? p === href : p === href || p.startsWith(href + '/');
+		return p === href || p.startsWith(href + '/');
 	}
 </script>
 
@@ -24,7 +24,7 @@
 		<a class="logo" href="/lehrkraft">Antonia</a>
 		<nav aria-label="Hauptnavigation">
 			{#each nav as n (n.href)}
-				<a href={n.href} aria-current={active(n.href, n.exact) ? 'page' : undefined}>{n.label}</a>
+				<a href={n.href} aria-current={active(n.href) ? 'page' : undefined}>{n.label}</a>
 			{/each}
 		</nav>
 		<form method="POST" action="/logout" class="logout">

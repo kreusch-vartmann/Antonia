@@ -180,7 +180,7 @@ test('teacher sees the evaluation', async ({ page }) => {
 	await page.getByLabel('Benutzername').fill(TEACHER.username);
 	await page.getByLabel('Passwort', { exact: true }).fill(TEACHER.password);
 	await page.getByRole('button', { name: 'Anmelden' }).click();
-	await expect(page.getByRole('heading', { name: /Hallo/ })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Auswertung', exact: true })).toBeVisible();
 	await page.goto('/lehrkraft/auswertung');
 	await page
 		.getByRole('row', { name: /Testkind/ })
@@ -202,7 +202,7 @@ test('teacher sees the password again, prints access cards and manages accounts'
 	await page.getByLabel('Benutzername').fill(TEACHER.username);
 	await page.getByLabel('Passwort', { exact: true }).fill(TEACHER.password);
 	await page.getByRole('button', { name: 'Anmelden' }).click();
-	await expect(page.getByRole('heading', { name: /Hallo/ })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Auswertung', exact: true })).toBeVisible();
 
 	// the password of a child stays visible for its teacher
 	await page.goto('/lehrkraft/kinder');
