@@ -45,6 +45,7 @@ import {
 	racesForStudent,
 	updateAssignment
 } from '#lib/server/services/sets.ts';
+import { assignmentOverview } from '#lib/server/services/assignmentOverview.ts';
 import { resetProgress } from '#lib/server/services/progress.ts';
 import {
 	act,
@@ -1223,5 +1224,68 @@ describe('evaluation period preference', () => {
 		});
 		await updatePreferences(db, t, { evaluationPeriod: { kind: 'last7' } });
 		expect((await getPreferences(db, t)).evaluationPeriod).toEqual({ kind: 'last7' });
+	});
+});
+
+describe('assignment overview', () => {
+	it('bundles runs per child, set and race mode', async () => {
+		const t = await teacher();
+		const s = await createStudent(db, t, {
+			firstName: 'Mia',
+			username: 'mia',
+			password: 'sonne12'
+		});
+		const drafts = generateMultiplicationRow({ row: 5, from: 1, to: 3 });
+		const ids = await createTasks(
+			db,
+			t,
+			drafts.map((d) => ({ content: d.content, tags: d.tags, origin: d.origin }))
+		);
+		const setId = await createSet(db, t, { name: '5er-Reihe', taskIds: ids });
+		await assign(db, t, { setId, studentIds: [s] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		const T = Date.now();
+
+		// one finished normal run, one flawless run that ends with an engine failure
+		let p: RunPayload = await startOrResumeRun(db, kv, s, a.id, 'normal', T);
+		while (p.view.status === 'running') {
+			const value = String(eval(exprText(p).replace('·', '*').replace('=', '')));
+			p = await act(
+				db,
+				kv,
+				s,
+				p.runId,
+				{ type: 'answer', key: p.view.current!.key, value, ms: 500 },
+				T + 1000
+			);
+		}
+		let f = await startOrResumeRun(db, kv, s, a.id, 'flawless', T + 100_000);
+		f = await act(
+			db,
+			kv,
+			s,
+			f.runId,
+			{ type: 'answer', key: f.view.current!.key, value: '999', ms: 500 },
+			T + 101_000
+		);
+		expect(f.view.status).toBe('failed');
+
+		const rows = await assignmentOverview(db, t);
+		expect(rows[s]).toHaveLength(1);
+		const row = rows[s][0];
+		expect(row).toMatchObject({
+			setId,
+			setName: '5er-Reihe',
+			setEditable: true,
+			archived: false
+		});
+		expect(row.byMode.normal).toMatchObject({ runs: 1, bestStars: 3 });
+		expect(row.byMode.flawless).toMatchObject({ runs: 1, bestStars: 0 });
+		expect(row.total.runs).toBe(2);
+		expect(row.lastRunAt).not.toBeNull();
+
+		// another teacher sees nothing
+		const other = await teacher('andere');
+		expect(await assignmentOverview(db, other)).toEqual({});
 	});
 });
