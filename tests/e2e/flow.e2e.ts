@@ -188,10 +188,23 @@ test('teacher sees the evaluation', async ({ page }) => {
 		.click();
 	await expect(page.getByRole('heading', { name: /Lernstand: Testkind/ })).toBeVisible();
 	await expect(page.getByRole('cell', { name: '1·1 Kernaufgabe' })).toBeVisible();
+	// the races are above the other evaluations on the report page
+	const rennen = await page.getByRole('heading', { name: 'Rennen', exact: true }).boundingBox();
+	const blick = await page.getByRole('heading', { name: 'Auf einen Blick' }).boundingBox();
+	expect(rennen && blick && rennen.y < blick.y).toBe(true);
 	if (shots) await page.screenshot({ path: `${shots}/08-report.png`, fullPage: true });
 	await a11y(page);
 	const csv = await page.request.get('/lehrkraft/auswertung/export');
 	expect(await csv.text()).toContain('1 · 5 = ?');
+
+	// assignments page: the child expands, the cell links to all passes of the race mode
+	await page.goto('/lehrkraft/zuweisungen');
+	await page.getByRole('button', { name: /Testkind/ }).click();
+	await expect(page.getByRole('cell', { name: /1×/ })).toBeVisible();
+	await page.getByRole('cell', { name: /1×/ }).getByRole('link').first().click();
+	await expect(page.getByRole('heading', { name: /Testkind/ })).toBeVisible();
+	await expect(page.getByRole('table')).toBeVisible();
+	await a11y(page);
 });
 
 test('teacher sees the password again, prints access cards and manages accounts', async ({

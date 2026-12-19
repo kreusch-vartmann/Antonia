@@ -88,13 +88,18 @@ Der Container läuft als Nicht-root-Benutzer.
    Zehnerübergang sortiert.
 3. Set **zuweisen** (an ein oder mehrere Kinder, optional mit Zeitraum). Bei jeder Zuweisung
    legt die Lehrkraft fest, welche **Rennarten** das Kind fahren darf (Normal, Fehlerfrei,
-   Gegen die Zeit, Bestzeit jagen; beim Zuweisen sind alle angehakt, die Zielzeit ist mit einem
-   Vorschlag vorbelegt). „Gegen die Zeit“ erscheint nur mit eingetragener Zielzeit. „Bestzeit
-   jagen“ (nur zusammen mit „Fehlerfrei“) ist eine fehlerfreie Fahrt gegen die eigene
+   Gegen die Zeit, Bestzeit jagen; beim Zuweisen sind alle angehakt). „Gegen die Zeit“
+   erscheint nur mit eingetragener Zielzeit; der Vorschlag errechnet sich aus der **typischen
+   Zeit pro Eingabe** des Kindes (Median der letzten 12 Monate, abgebrochene und von der
+   Wertung genommene Rennen zählen nicht) mal der Zahl der Eingaben mal 1,1. Bei mehreren
+   Kindern kann die Zielzeit einzeln je Kind oder gleich für alle (Durchschnitt) sein.
+   „Bestzeit jagen“ (nur zusammen mit „Fehlerfrei“) ist eine fehlerfreie Fahrt gegen die eigene
    Bestzeit mit Geisterauto; sie ist für das Kind gesperrt, bis es „Fehlerfrei“ einmal
    geschafft hat. Beim Kind sind alle Zuweisungen eines Sets **gebündelt** sichtbar;
    **Spielstand zurücksetzen** startet Sterne, Bestzeit und Freischaltung neu, ohne die
-   Zuweisung oder die Auswertung zu löschen.
+   Zuweisung oder die Auswertung zu löschen. Auf der Seite **Aufgabensets** lassen sich
+   mehrere Sets anhaken und in einem Schritt „Sets zuweisen“ – mit allen Rennarten und dem
+   Zielzeit-Vorschlag – an Kinder oder Gruppen geben.
 4. **Zahlzerlegung** bei Plus und Minus, das Kind tippt 2, 5, 15. Zwei Darstellungen:
    _Kästchen_ (`8 + 7 = □` mit zwei Kästchen unter der 7) oder _neue Gleichung_ (`8 + 7` und
    darunter `= 8 + □ + □ = □`). Die erste Zahl ist blau, die zweite und ihre Zerlegung rot,
@@ -133,8 +138,13 @@ Der Container läuft als Nicht-root-Benutzer.
     (Fehlerfrei, Bestzeit jagen). Die Aufgabe kommt später wieder, so oft, bis sie richtig ist.
     Fingerbilder: links die volle Hand, gezählt wird ab dem Daumen; die 4 zeigt vier Finger
     ohne Daumen.
-11. **Auswertung**: Übersicht, Lernstand je Kind (Aufgabenarten, Fehlermuster,
-    Verlauf, Rennen), Detail je Rennen, CSV-Export, Druckansicht (als PDF speicherbar).
+11. **Auswertung**: Übersicht aller Kinder (nach Klassen sortiert, mit wählbarem Zeitraum:
+    letzte 7/14 Tage oder frei, „bis heute“ möglich; die Wahl bleibt gespeichert und gilt auch im
+    Lernstand), Lernstand je Kind (Rennen – zuletzt 7 Tage, ältere aufklappbar, einzelne Rennen
+    aus der Zeitwertung nehmen –, Aufgabenarten, Fehlermuster, Verlauf; die typische Zeit ist
+    der Median **pro mit Haken bestätigter Eingabe**), **Zuweisungen** je Kind/Gruppe (neueste
+    oben, je Rennart Anzahl und beste Sterne, Klick auf Sterne zeigt alle Durchgänge),
+    Detail je Rennen, CSV-Export, Druckansicht (als PDF speicherbar).
 
 ### Rollen
 

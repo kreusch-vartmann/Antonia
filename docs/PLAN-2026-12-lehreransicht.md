@@ -1,6 +1,8 @@
 # Antonia – Arbeitsplan Lehreransicht, Zuweisungen, Zielzeit, Dienes (Rückmeldung Dez. 2026)
 
-> **Stand: offen.**
+> **Stand: umgesetzt (Phasen 1–9).** `npm run check`, `npm test` (273 Tests) und `npm run lint`
+> lokal grün; die E2E-Tests (`npm run test:e2e`) liefen in der CI (lokal kein PostgreSQL/Redis
+> verfügbar).
 
 Dieser Plan ist so geschrieben, dass er **Schritt für Schritt von oben nach unten** abgearbeitet
 werden kann. Jeder Schritt nennt Dateien, genaue Änderungen, Tests und ein Abnahmekriterium.
