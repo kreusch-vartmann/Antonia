@@ -19,7 +19,8 @@
 	const cube = 16;
 	const rodW = 160;
 	const rodGap = 6;
-	const cubeGap = 4;
+	// single cubes sit directly next to each other, aligned under the fields of the rod above
+	const cubeGap = 0;
 	const fiveGap = 10;
 	const groupGap = 28;
 	const pad = 8;
