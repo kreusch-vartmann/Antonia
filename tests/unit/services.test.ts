@@ -57,7 +57,7 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 import { listTrophies, trophyDetail } from '#lib/server/services/trophies.ts';
-import type { RunMode } from '#lib/domain/modes.ts';
+import { cleanModes, RUN_MODES, type RunMode } from '#lib/domain/modes.ts';
 import { exportCsv, overview, studentReport, type Period } from '#lib/server/services/analytics.ts';
 import {
 	typicalInputMs,
@@ -1329,5 +1329,62 @@ describe('assign with per-child target times', () => {
 				targetTimes: { [a]: 40, [b]: 0 }
 			})
 		).rejects.toBeInstanceOf(ValidationError);
+	});
+});
+
+describe('quick assignment of several sets', () => {
+	it('assigns every set to every child with all modes and a suggested target time', async () => {
+		const t = await teacher();
+		const a = await createStudent(db, t, {
+			firstName: 'Mia',
+			username: 'mia',
+			password: 'sonne12'
+		});
+		const b = await createStudent(db, t, {
+			firstName: 'Tom',
+			username: 'tom',
+			password: 'abcd'
+		});
+		const ids = await createTasks(db, t, [
+			{ content: { format: 'arithmetic', expr: { a: 3, op: '+', b: 4, gap: 'result' }, answer: 7 } }
+		]);
+		const set1 = await createSet(db, t, { name: 'Plus', taskIds: ids });
+		const set2 = await createSet(db, t, { name: 'Minus', taskIds: ids });
+
+		// Mia has measured times (2000 ms per input), Tom has none
+		await assign(db, t, { setId: set1, studentIds: [a] });
+		const [asg] = await activeAssignmentsForChild(db, a);
+		const T = Date.now();
+		let p: RunPayload = await startOrResumeRun(db, kv, a, asg.id, 'normal', T);
+		while (p.view.status === 'running') {
+			const value = String(eval(exprText(p).replace('·', '*').replace('=', '')));
+			p = await act(
+				db,
+				kv,
+				a,
+				p.runId,
+				{ type: 'answer', key: p.view.current!.key, value, ms: 2000 },
+				T + 1000
+			);
+		}
+
+		// the quick-assign action logic: suggestTargets + assign for each set
+		for (const setId of [set1, set2]) {
+			const targetTimes = await suggestTargets(db, t, setId, [a, b], 'each');
+			expect(targetTimes[a]).toBeGreaterThan(0);
+			expect(targetTimes[b]).toBeGreaterThan(0);
+			await assign(db, t, { setId, studentIds: [a, b], modes: [...RUN_MODES], targetTimes });
+		}
+		const assignments = await db.select().from(schema.assignment);
+		expect(assignments).toHaveLength(1 + 4);
+		for (const r of assignments.slice(1)) {
+			expect(cleanModes(r.modes)).toEqual(['normal', 'flawless', 'record', 'time']);
+			expect((r.settings as { targetTime: number }).targetTime).toBeGreaterThan(0);
+		}
+		// Mia's suggestion is based on her own time, Tom's on the default (no data)
+		const mia = assignments.filter((r) => r.studentId === a && r.setId === set2);
+		const tom = assignments.filter((r) => r.studentId === b && r.setId === set2);
+		expect((mia[0].settings as { targetTime: number }).targetTime).toBe(10); // ceil(2000*1*1.1/1000)=3 → min 10
+		expect((tom[0].settings as { targetTime: number }).targetTime).toBe(30); // default: 12 s per task
 	});
 });

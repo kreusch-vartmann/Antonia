@@ -8,6 +8,7 @@
 	let { data, form }: PageProps = $props();
 
 	let sorting = $state(false);
+	let chosen = $state<string[]>([]);
 
 	/** Sets under their headings, in the order chosen by the teacher. */
 	const groups = $derived(
@@ -45,6 +46,17 @@
 			<button type="button" class="btn" aria-pressed={sorting} onclick={() => (sorting = !sorting)}>
 				{sorting ? 'Fertig' : 'Reihenfolge und Überschriften bearbeiten'}
 			</button>
+		{/if}
+		{#if !sorting && data.sets.length > 0}
+			<form method="GET" action="/lehrkraft/sets/zuweisen" class="inline">
+				{#each chosen as id (id)}<input type="hidden" name="set" value={id} />{/each}
+				<button class="btn" disabled={chosen.length === 0}>
+					Sets zuweisen ({chosen.length})
+				</button>
+			</form>
+			{#if chosen.length > 0}
+				<button type="button" class="btn" onclick={() => (chosen = [])}>Auswahl aufheben</button>
+			{/if}
 		{/if}
 		<a class="btn btn-primary" href="/lehrkraft/sets/neu">Set anlegen</a>
 	</div>
@@ -124,6 +136,8 @@
 				<table>
 					<thead>
 						<tr
+							><th
+								>{#if !sorting}<span class="visually-hidden">auswählen</span>{/if}</th
 							><th>Name</th><th class="num">Aufgaben</th><th class="num">Zuweisungen</th><th
 								>Geändert</th
 							><th></th></tr
@@ -132,6 +146,14 @@
 					<tbody>
 						{#each g.sets as s, i (s.id)}
 							<tr>
+								<td
+									>{#if !sorting}<input
+											type="checkbox"
+											value={s.id}
+											bind:group={chosen}
+											aria-label="{s.name} zum Zuweisen auswählen"
+										/>{/if}</td
+								>
 								<td>
 									<a href="/lehrkraft/sets/{s.id}">{s.name}</a>
 									{#if s.description}<div class="muted" title={s.description}>
