@@ -64,6 +64,13 @@
       "when": 1797803475010,
       "tag": "0008_familiar_lady_ursula",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797806528591,
+      "tag": "0009_student_maze",
+      "breakpoints": true
     }
   ]
 }

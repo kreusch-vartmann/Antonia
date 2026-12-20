@@ -314,6 +314,23 @@ export const trophy = pgTable(
 	]
 );
 
+/** The labyrinth of a child with a set: the same one every time the set is practised. */
+export const studentMaze = pgTable(
+	'student_maze',
+	{
+		studentId: uuid('student_id')
+			.notNull()
+			.references(() => student.id, { onDelete: 'cascade' }),
+		setId: uuid('set_id')
+			.notNull()
+			.references(() => taskSet.id, { onDelete: 'cascade' }),
+		seed: integer('seed').notNull(),
+		world: integer('world').notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [uniqueIndex('student_maze_uq').on(t.studentId, t.setId)]
+);
+
 export const answerEvent = pgTable(
 	'answer_event',
 	{
