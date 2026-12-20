@@ -94,3 +94,11 @@ export function trophyCount(kind: TrophyKind, n: number): string {
 	};
 	return n === 1 ? `1 ${adj[kind][0]} Pokal` : `${n} ${adj[kind][1]} Pokale`;
 }
+
+/** Help for the teacher when choosing the modes (the same for every game). */
+export const MODE_TEACHER_HELP: Record<RunMode, string> = {
+	normal: 'Alle Aufgaben lösen, Fehler sind erlaubt.',
+	flawless: 'Ohne einen Fehler bis zum Ende. Nach einem Fehler beginnt das Kind neu.',
+	record: 'Fehlerfrei und schneller als die eigene Bestzeit aus „Fehlerfrei“.',
+	time: 'Vor Ablauf der Zielzeit fertig werden (Zeitmonstertruck bzw. Regenwolke). Fehler sind erlaubt.'
+};

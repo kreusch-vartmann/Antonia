@@ -86,6 +86,8 @@ export interface RunState {
 	failedTaskId?: string;
 	/** The step that went wrong, the answers before it and what the child gave (null: no answer). */
 	failedAt?: { step: number; filled: string[]; given: string | null };
+	/** Labyrinth: tasks added because the child took a longer way. */
+	bonus?: number;
 }
 
 export interface AnswerEventDraft {
@@ -109,7 +111,7 @@ export interface AnswerEventDraft {
 }
 
 export interface Feedback {
-	outcome: 'correct' | 'wrong' | 'timeout' | 'ignored' | 'shown';
+	outcome: 'correct' | 'wrong' | 'timeout' | 'ignored' | 'shown' | 'chosen';
 	/** Solved after the solution had been shown. */
 	afterSolution?: boolean;
 	/** Solved on the very first try. */
@@ -187,6 +189,8 @@ export interface RunView {
 	current: CurrentView | null;
 	/** Only in a failed "flawless" race (not in the race against the best time). */
 	failedTask: FailedTaskView | null;
+	/** Labyrinth: tasks added for longer ways (0 elsewhere). */
+	bonus: number;
 	result: RunResult | null;
 }
 
@@ -657,6 +661,28 @@ export function abort(state: RunState, now: number): RunState {
 	return state;
 }
 
+/**
+ * Labyrinth: the child took a longer way. `count` tasks of the run are presented once more at the
+ * end. They count like repetitions: never "first try", so the stars do not change.
+ */
+export function addBonus(state: RunState, count: number, now: number): RunState {
+	if (state.status !== 'running' || count <= 0) return state;
+	const keys = Object.keys(state.tasks);
+	const picked = shuffle(keys, random(state)).slice(0, count);
+	while (picked.length < count) picked.push(keys[picked.length % keys.length]);
+	state.queue.push(...picked);
+	state.total += count;
+	state.bonus = (state.bonus ?? 0) + count;
+	mark(state, now);
+	return state;
+}
+
+/** Labyrinth: the task is only shown now (after the child chose a way), its time starts anew. */
+export function restartTaskClock(state: RunState, now: number): RunState {
+	if (state.status === 'running' && state.current) state.current.shownAt = now;
+	return state;
+}
+
 function currentKey(cur: Current) {
 	const base = `${cur.taskId}:${cur.presentation}:${cur.timeouts}`;
 	return cur.step ? `${base}:${cur.step}` : base;
@@ -727,6 +753,7 @@ export function view(state: RunState, now: number): RunView {
 		fraction: fraction(state),
 		elapsedMs: (state.finishedAt ?? now) - state.startedAt,
 		uniqueTasks: state.uniqueTasks,
+		bonus: state.bonus ?? 0,
 		current,
 		failedTask: failedTask(state),
 		result: result(state)

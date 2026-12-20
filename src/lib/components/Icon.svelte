@@ -16,7 +16,9 @@
 		| 'trophy'
 		| 'car'
 		| 'gear'
-		| 'brain';
+		| 'brain'
+		| 'up'
+		| 'down';
 </script>
 
 <script lang="ts">
@@ -173,6 +175,15 @@
 			</g>
 		{/each}
 		<path d="M12 5.5v13.3" fill="none" stroke="currentColor" stroke-width="1.8" />
+	{:else if name === 'up' || name === 'down'}
+		<path
+			d={name === 'up' ? 'M12 19V5M5 12l7-7 7 7' : 'M12 5v14M5 12l7 7 7-7'}
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2.4"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		/>
 	{:else if name === 'gear'}
 		<circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="2" />
 		<circle cx="12" cy="12" r="1.8" fill="currentColor" />
