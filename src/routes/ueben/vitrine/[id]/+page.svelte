@@ -2,17 +2,29 @@
 	import HintVisual from '#lib/components/race/HintVisual.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Trophy from '#lib/components/Trophy.svelte';
+	import AwardBadge from '#lib/components/game/AwardBadge.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { speak, speechBroken } from '#lib/client/speech.ts';
-	import { TROPHY_LABEL, clock } from '#lib/domain/modes.ts';
+	import { TROPHY_LABEL, clock, type TrophyKind } from '#lib/domain/modes.ts';
+	import { gameOf, SCENARIOS, type AwardKind } from '#lib/domain/scenarios.ts';
 	import { dateTime, mistakes } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	const t = $derived(data.trophy);
+	const kind = $derived<AwardKind>(t.kind as AwardKind);
+	const isRecord = $derived(kind === 'record');
+	const isTrophy = $derived(kind === 'bronze' || kind === 'silver' || kind === 'gold');
+	const label = $derived(
+		isRecord
+			? 'Bestzeit'
+			: isTrophy
+				? TROPHY_LABEL[kind as TrophyKind]
+				: SCENARIOS[gameOf(t.scenario)].texts.awardLabel(kind)
+	);
 </script>
 
-<svelte:head><title>{TROPHY_LABEL[t.kind]} – Antonia</title></svelte:head>
+<svelte:head><title>{label} – Antonia</title></svelte:head>
 
 <main class="detail">
 	<p class="row">
@@ -21,10 +33,16 @@
 	</p>
 
 	<header class="head">
-		<div class="cup"><Trophy kind={t.kind} label /></div>
+		{#if isRecord}
+			<div class="cup"><AwardBadge scenario="race" kind="record" label /></div>
+		{:else if isTrophy}
+			<div class="cup"><Trophy kind={kind as TrophyKind} label /></div>
+		{:else}
+			<div class="cup"><AwardBadge scenario={gameOf(t.scenario)} {kind} label /></div>
+		{/if}
 		<div>
 			<h1>{t.setName}</h1>
-			<p>{TROPHY_LABEL[t.kind]} · erworben am {dateTime(t.earnedAt)} Uhr</p>
+			<p>{label} · erworben am {dateTime(t.earnedAt)} Uhr</p>
 			<p>
 				<strong>{mistakes(t.mistakes)}</strong>
 				{#if t.mode === 'time' && t.durationMs !== null}

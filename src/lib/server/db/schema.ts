@@ -21,7 +21,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { SettingsLayer } from '#lib/domain/settings.ts';
 import type { TaskContent, TaskOrigin } from '#lib/domain/formats/types.ts';
-import type { RunMode, TrophyKind } from '#lib/domain/modes.ts';
+import type { AssignScenario, AwardKind, AwardMeta, GameScenario } from '#lib/domain/scenarios.ts';
+import type { RunMode } from '#lib/domain/modes.ts';
 import type { TeacherPreferences } from '#lib/domain/preferences.ts';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -75,6 +76,8 @@ export const student = pgTable(
 		/** Child-specific settings (e.g. compensation for disadvantages). */
 		settings: jsonb('settings').$type<SettingsLayer>().notNull().default({}),
 		car: jsonb('car').$type<{ model: string; color: string }>(),
+		/** Alien species the child can find in the rocket game (the teacher unlocks more). */
+		alienSpecies: integer('alien_species').notNull().default(20),
 		notes: text('notes'),
 		createdAt: createdAt(),
 		updatedAt: updatedAt()
@@ -132,6 +135,7 @@ export const taskSet = pgTable(
 			.references(() => teacher.id, { onDelete: 'cascade' }),
 		name: text('name').notNull(),
 		description: text('description'),
+		/** @deprecated The game is chosen per assignment (`assignment.scenario`); unused. */
 		scenario: text('scenario').notNull().default('race'),
 		/** Heading on the overview: null = automatic, else "range:<key>" or "custom:<id>". */
 		heading: text('heading'),
@@ -215,6 +219,8 @@ export const assignment = pgTable(
 		setId: uuid('set_id')
 			.notNull()
 			.references(() => taskSet.id, { onDelete: 'cascade' }),
+		/** Game of this assignment; 'choice' = the child chooses the game itself. */
+		scenario: text('scenario').$type<AssignScenario>().notNull().default('race'),
 		studentId: uuid('student_id')
 			.notNull()
 			.references(() => student.id, { onDelete: 'cascade' }),
@@ -253,6 +259,8 @@ export const run = pgTable(
 			.references(() => taskSet.id, { onDelete: 'cascade' }),
 		status: text('status').$type<RunStatus>().notNull().default('running'),
 		mode: text('mode').$type<RunMode>().notNull().default('normal'),
+		/** The game that was played (for 'choice' assignments the child's choice). */
+		scenario: text('scenario').$type<GameScenario>().notNull().default('race'),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		finishedAt: timestamp('finished_at', { withTimezone: true }),
 		durationMs: integer('duration_ms'),
@@ -285,10 +293,14 @@ export const trophy = pgTable(
 			.notNull()
 			.references(() => student.id, { onDelete: 'cascade' }),
 		runId: uuid('run_id').references(() => run.id, { onDelete: 'set null' }),
-		kind: text('kind').$type<TrophyKind>().notNull(),
+		kind: text('kind').$type<AwardKind>().notNull(),
 		mode: text('mode').$type<RunMode>().notNull(),
-		/** Game scenario of the set (for the display case). */
-		scenario: text('scenario').notNull().default('race'),
+		/** Game of the run (for the display case). */
+		scenario: text('scenario').$type<GameScenario>().notNull().default('race'),
+		/** The set of the run; null when the set was deleted. */
+		setId: uuid('set_id').references(() => taskSet.id, { onDelete: 'set null' }),
+		/** Alien on a photo or labyrinth on a certificate. */
+		meta: jsonb('meta').$type<AwardMeta>().notNull().default({}),
 		setName: text('set_name').notNull(),
 		durationMs: integer('duration_ms'),
 		targetMs: integer('target_ms'),

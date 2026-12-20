@@ -28,6 +28,7 @@ import {
 	type RunState,
 	type RunView
 } from '#lib/domain/run/engine.ts';
+import { type AwardKind as TrophyAwardKind, type GameScenario } from '#lib/domain/scenarios.ts';
 import { randomSeed } from '#lib/domain/random.ts';
 import { activeAssignmentsForChild, bestTimes, type BestTime } from './sets';
 import { ValidationError } from './accounts';
@@ -322,14 +323,17 @@ async function awardTrophy(db: Db, s: StoredRun, durationMs: number | null) {
 		.select({ name: taskSet.name, scenario: taskSet.scenario })
 		.from(taskSet)
 		.where(eq(taskSet.id, s.setId));
+	const scenario = set?.scenario ?? 'race';
 	await db
 		.insert(trophy)
 		.values({
 			studentId: s.studentId,
 			runId: s.runId,
-			kind,
+			kind: kind as TrophyAwardKind,
 			mode,
-			scenario: set?.scenario ?? 'race',
+			scenario: scenario as GameScenario,
+			setId: s.setId,
+			meta: {},
 			setName: set?.name ?? '',
 			durationMs,
 			mistakes: wrong?.n ?? 0,

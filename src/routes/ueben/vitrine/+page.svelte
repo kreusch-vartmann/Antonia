@@ -1,9 +1,10 @@
 <script lang="ts">
 	import RaceCar from '#lib/components/race/RaceCar.svelte';
 	import Trophy from '#lib/components/Trophy.svelte';
+	import AwardBadge from '#lib/components/game/AwardBadge.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { clock, trophyCount, type TrophyKind } from '#lib/domain/modes.ts';
-	import { scenarioLabel, scenarioOrder } from '#lib/domain/scenarios.ts';
+	import { scenarioLabel, scenarioOrder, type AwardKind } from '#lib/domain/scenarios.ts';
 	import { dateTime, mistakes } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
@@ -68,7 +69,12 @@
 					<ul class="counts">
 						{#each b.counts as c (c.kind)}
 							<li class:none={c.n === 0} aria-label={trophyCount(c.kind, c.n)}>
-								<span class="mini"><Trophy kind={c.kind} /></span>
+								{#if c.kind === 'bronze' || c.kind === 'silver' || c.kind === 'gold'}
+									<span class="mini"><Trophy kind={c.kind} /></span>
+								{:else}
+									<span class="mini"><AwardBadge scenario="race" kind={c.kind as AwardKind} /></span
+									>
+								{/if}
 								<span class="n" aria-hidden="true">× {c.n}</span>
 							</li>
 						{/each}
@@ -88,7 +94,11 @@
 						{#each b.trophies as t (t.id)}
 							<li class="trophy">
 								<a class="item" href="/ueben/vitrine/{t.id}">
-									<div class="cup"><Trophy kind={t.kind} label /></div>
+									{#if t.kind === 'record'}
+										<div class="cup"><AwardBadge scenario="race" kind="record" label /></div>
+									{:else}
+										<div class="cup"><Trophy kind={t.kind} label /></div>
+									{/if}
 									<span class="set">{t.setName}</span>
 									{#if t.mode === 'time' && t.durationMs !== null}
 										<span class="time">Zeit: {clock(t.durationMs)}</span>

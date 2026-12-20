@@ -82,6 +82,7 @@ export async function trophyDetail(db: Db, studentId: string, trophyId: string) 
 			id: t.id,
 			kind: t.kind,
 			mode: t.mode,
+			scenario: t.scenario,
 			setName: t.setName,
 			durationMs: t.durationMs,
 			targetMs: t.targetMs,
