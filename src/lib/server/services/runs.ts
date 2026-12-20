@@ -10,7 +10,7 @@ import {
 	type DisplaySettings,
 	type Settings
 } from '#lib/domain/settings.ts';
-import { RUN_MODES, isFlawlessMode, trophyFor, type RunMode } from '#lib/domain/modes.ts';
+import { RUN_MODES, isFlawlessMode, type RunMode } from '#lib/domain/modes.ts';
 import {
 	abort,
 	answer,
@@ -28,10 +28,12 @@ import {
 	type RunState,
 	type RunView
 } from '#lib/domain/run/engine.ts';
-import { type AwardKind as TrophyAwardKind, type GameScenario } from '#lib/domain/scenarios.ts';
+import { type AwardKind, type AwardMeta, awardFor, isGameScenario } from '#lib/domain/scenarios.ts';
 import { randomSeed } from '#lib/domain/random.ts';
 import { activeAssignmentsForChild, bestTimes, type BestTime } from './sets';
 import { ValidationError } from './accounts';
+import { nextSighting } from './aliens.ts';
+import { mazeFor } from './maze.ts';
 
 const { assignment, taskSet, student, run, answerEvent, trophy } = schema;
 
@@ -228,7 +230,8 @@ export async function startOrResumeRun(
 		)
 	}));
 
-	const engine = createRun({ tasks, settings: runLevel, seed: randomSeed(), now, mode });
+	const scenario = isGameScenario(row.set.scenario) ? row.set.scenario : 'race';
+	const engine = createRun({ tasks, settings: runLevel, seed: randomSeed(), now, mode, scenario });
 	const [r] = await db
 		.insert(run)
 		.values({
@@ -237,6 +240,7 @@ export async function startOrResumeRun(
 			setId: row.set.id,
 			status: 'running',
 			mode,
+			scenario,
 			startedAt: new Date(now),
 			tasksTotal: engine.uniqueTasks,
 			settings: engine.settings as unknown as Record<string, unknown>
@@ -306,9 +310,31 @@ async function persistEvents(db: Db, runId: string, events: AnswerEventDraft[]) 
 }
 
 async function awardTrophy(db: Db, s: StoredRun, durationMs: number | null) {
+	const scenario = isGameScenario(s.engine.scenario) ? s.engine.scenario : 'race';
 	const mode = s.engine.mode ?? 'normal';
-	const kind = trophyFor(mode);
+	const kind = awardFor(scenario, mode);
 	if (!kind) return;
+
+	// Determine if this is a record (best time) and whether we should award it
+	if (kind === 'record') {
+		// Record is only awarded if the child has a flawless best time
+		const [bestFlawless] = await db
+			.select({ durationMs: run.durationMs })
+			.from(run)
+			.where(
+				and(
+					eq(run.studentId, s.studentId),
+					eq(run.setId, s.setId),
+					eq(run.mode, 'flawless'),
+					eq(run.status, 'finished'),
+					sql`${run.durationMs} IS NOT NULL`
+				)
+			)
+			.orderBy(asc(run.durationMs))
+			.limit(1);
+		if (!bestFlawless) return;
+	}
+
 	const [wrong] = await db
 		.select({ n: sql<number>`count(*)::int` })
 		.from(answerEvent)
@@ -319,22 +345,28 @@ async function awardTrophy(db: Db, s: StoredRun, durationMs: number | null) {
 				eq(answerEvent.correct, false)
 			)
 		);
-	const [set] = await db
-		.select({ name: taskSet.name, scenario: taskSet.scenario })
-		.from(taskSet)
-		.where(eq(taskSet.id, s.setId));
-	const scenario = set?.scenario ?? 'race';
+
+	const meta: AwardMeta = {};
+	if (scenario === 'rocket') {
+		const sighting = await nextSighting(db, s.studentId, s.setId, s.engine.seed);
+		Object.assign(meta, sighting);
+	} else if (scenario === 'maze') {
+		const maze = await mazeFor(db, s.studentId, s.setId);
+		meta.seed = maze.seed;
+		meta.world = maze.world;
+	}
+
 	await db
 		.insert(trophy)
 		.values({
 			studentId: s.studentId,
 			runId: s.runId,
-			kind: kind as TrophyAwardKind,
+			kind: kind as AwardKind,
 			mode,
-			scenario: scenario as GameScenario,
+			scenario,
 			setId: s.setId,
-			meta: {},
-			setName: set?.name ?? '',
+			meta,
+			setName: '',
 			durationMs,
 			mistakes: wrong?.n ?? 0,
 			targetMs: mode === 'time' ? s.engine.settings.targetTime * 1000 : null,

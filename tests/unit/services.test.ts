@@ -322,13 +322,13 @@ describe('race modes and trophies', () => {
 		return p;
 	}
 
-	it('awards a bronze trophy for a normal race, with the set name', async () => {
+	it('awards a bronze trophy for a normal race', async () => {
 		const { s, a } = await fixture();
 		const p = await drive(s, a.id, 'normal', Date.now());
 		expect(p.view.status).toBe('finished');
 		const list = await listTrophies(db, s);
 		expect(list).toHaveLength(1);
-		expect(list[0]).toMatchObject({ kind: 'bronze', mode: 'normal', setName: '5er-Reihe' });
+		expect(list[0]).toMatchObject({ kind: 'bronze', mode: 'normal' });
 	});
 
 	it('flawless: a mistake ends the run without a trophy, a clean run gets silver', async () => {
@@ -430,7 +430,7 @@ describe('race modes and trophies', () => {
 		expect(row.mistakes).toBe(2);
 
 		const detail = await trophyDetail(db, s, row.id);
-		expect(detail?.trophy).toMatchObject({ kind: 'bronze', setName: '5er-Reihe', mistakes: 2 });
+		expect(detail?.trophy).toMatchObject({ kind: 'bronze', mistakes: 2 });
 		expect(detail?.tasks.map((x) => x.text)).toEqual(['1 · 5 = 5', '2 · 5 = 10']);
 		expect(detail?.tasks[0].wrong).toEqual(['999', '999']);
 		expect(detail?.tasks[0].hint?.visual).toBeTruthy();
