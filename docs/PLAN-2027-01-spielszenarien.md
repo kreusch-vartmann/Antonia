@@ -29,6 +29,13 @@
 >   Der E2E-Test in 9.1 erwartet nach jeder richtigen Antwort diese Meldung oder das Ziel und konnte
 >   so mit einem Set aus zwei Aufgaben nie bestehen. Die Rückmeldung wird deshalb zusätzlich im
 >   Abzweigungs-Panel angezeigt.
+> - **Fehlerbehebung in bestehendem Code (`GameRun.svelte`):** Das Lob („Toll gemacht!") blendet
+>   sich nach 1,4 Sekunden selbst aus. Der dafür gestartete Timer wurde nicht gestoppt, wenn eine
+>   andere Meldung folgte, und löschte dann auch diese. Beim Blitzblick stand danach die Meldung
+>   „Schau noch einmal genau hin." nach dem „?" kurz auf dem Bildschirm oder gar nicht. Der Timer
+>   wird jetzt verworfen, sobald eine andere Meldung erscheint. Der Fehler bestand schon vor
+>   dieser Arbeit; er wurde durch den fehlgeschlagenen E2E-Test `quantity.e2e.ts` in der CI
+>   sichtbar.
 > - **Schritt 9.1 (E2E-Test):** Der Test klickte an einer Abzweigung und prüfte sofort wieder, ob der
 >   Knopf sichtbar ist, ohne das Ergebnis der Wahl abzuwarten. Kam die Antwort des Servers noch
 >   nicht, klickte er ein zweites Mal und wartete dann vergeblich auf einen Knopf, der wegen einer

@@ -382,10 +382,10 @@
 
 	let msgTimer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
-		if (message?.kind === 'good') {
-			clearTimeout(msgTimer);
-			msgTimer = setTimeout(() => (message = null), 1400);
-		}
+		// only the praise fades away by itself; a pending timer of an earlier praise must not
+		// remove a newer message (e.g. the hint after "?" in a quick recognition task)
+		clearTimeout(msgTimer);
+		if (message?.kind === 'good') msgTimer = setTimeout(() => (message = null), 1400);
 	});
 
 	/** Sends an action; returns false if it did not arrive. */
