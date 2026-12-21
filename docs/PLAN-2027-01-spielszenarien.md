@@ -23,6 +23,12 @@
 > - **Schritt 3.1 (e):** `updateAssignment` filtert die Bearbeitungsarten einer Labyrinth-Zuweisung
 >   auch dann, wenn keine neuen Arten übergeben werden (dann werden die gespeicherten gefiltert).
 >   Das Ergebnis ist dasselbe wie im Plan.
+> - **Phase 5 / Phase 9, Abzweigung im Labyrinth:** Nach einer richtigen Antwort, an deren Ende der Avatar
+>   direkt vor einer Abzweigung steht, zeigte der Plan nur die Abzweigungsknöpfe. Die Meldung „Richtig!“
+>   (und im Fehlerfall die Fehlermeldung) stand nur im Aufgabenbereich, der dort nicht sichtbar ist.
+>   Der E2E-Test in 9.1 erwartet nach jeder richtigen Antwort diese Meldung oder das Ziel und konnte
+>   so mit einem Set aus zwei Aufgaben nie bestehen. Die Rückmeldung wird deshalb zusätzlich im
+>   Abzweigungs-Panel angezeigt.
 > - **Schritt 3.6 (Testcode):** drei reine Typkorrekturen ohne Verhaltensänderung, sonst meldet
 >   `svelte-check` Fehler: `scenario: 'rocket' as const`; `let p: RunPayload & { feedback?: Feedback }`
 >   und `p.feedback!` (zwei Stellen).

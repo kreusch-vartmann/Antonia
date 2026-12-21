@@ -805,6 +805,17 @@
 				</div>
 			{:else if atFork}
 				<div class="center stack" aria-live="polite">
+					<!-- the answer that brought the avatar here is praised here too (or an error shown) -->
+					<div class="feedback" aria-live="assertive">
+						{#if problem}
+							<p class="msg warn">{problem.text}</p>
+							{#if problem.kind !== 'offline'}
+								<IconButton icon="restart" label="Neu starten" large onclick={restartRun} />
+							{/if}
+						{:else if message}
+							<p class="msg {message.kind}">{message.text}</p>
+						{/if}
+					</div>
 					<p class="big-text">Welchen Weg nimmst du?</p>
 					<p>Schau auf die Hindernisse: Auf einem Weg ist eines weniger.</p>
 					<div class="row center-row">
