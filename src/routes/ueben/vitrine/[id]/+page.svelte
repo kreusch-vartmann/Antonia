@@ -1,7 +1,8 @@
 <script lang="ts">
 	import HintVisual from '#lib/components/race/HintVisual.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import Trophy from '#lib/components/Trophy.svelte';
+	import AlienPhoto from '#lib/components/rocket/AlienPhoto.svelte';
+	import MazeCertificate from '#lib/components/maze/MazeCertificate.svelte';
 	import AwardBadge from '#lib/components/game/AwardBadge.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { speak, speechBroken } from '#lib/client/speech.ts';
@@ -33,15 +34,27 @@
 	</p>
 
 	<header class="head">
-		{#if isRecord}
-			<div class="cup"><AwardBadge scenario="race" kind="record" label /></div>
-		{:else if isTrophy}
-			<div class="cup"><Trophy kind={kind as TrophyKind} label /></div>
-		{:else}
-			<div class="cup"><AwardBadge scenario={gameOf(t.scenario)} {kind} label /></div>
-		{/if}
+		<div class="cup" class:wide={t.scenario !== 'race'}>
+			{#if t.scenario === 'rocket' && t.meta.species}
+				<AlienPhoto species={t.meta.species} pose={t.meta.pose ?? 'wave'} kind={t.kind} label />
+			{:else if t.scenario === 'maze' && t.meta.seed !== undefined}
+				<MazeCertificate
+					seed={t.meta.seed}
+					world={t.meta.world ?? 0}
+					n={t.meta.n ?? 1}
+					choices={t.meta.choices ?? []}
+					kind={t.kind}
+					label
+				/>
+			{:else}
+				<AwardBadge scenario={gameOf(t.scenario)} kind={t.kind} label />
+			{/if}
+		</div>
 		<div>
 			<h1>{t.setName}</h1>
+			{#if t.scenario === 'rocket' && t.meta.species}
+				<p><a href="/ueben/vitrine/alien/{t.meta.species}">Alle Fotos dieser Art</a></p>
+			{/if}
 			<p>{label} · erworben am {dateTime(t.earnedAt)} Uhr</p>
 			<p>
 				<strong>{mistakes(t.mistakes)}</strong>
@@ -54,7 +67,7 @@
 	</header>
 
 	{#if data.tasks.length === 0}
-		<p class="empty">Die Einzelheiten zu diesem Rennen sind nicht mehr gespeichert.</p>
+		<p class="empty">Die Einzelheiten zu dieser Übung sind nicht mehr gespeichert.</p>
 	{:else}
 		<h2>Deine Aufgaben</h2>
 		<ol class="tasks">
@@ -118,6 +131,9 @@
 	.cup {
 		width: 6rem;
 		flex: none;
+	}
+	.cup.wide {
+		width: 14rem;
 	}
 	.empty {
 		margin-top: var(--space-6);

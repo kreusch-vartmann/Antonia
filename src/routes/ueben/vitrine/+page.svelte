@@ -1,16 +1,29 @@
 <script lang="ts">
-	import RaceCar from '#lib/components/race/RaceCar.svelte';
-	import Trophy from '#lib/components/Trophy.svelte';
+	import Alien from '#lib/components/rocket/Alien.svelte';
+	import MazeCertificate from '#lib/components/maze/MazeCertificate.svelte';
 	import AwardBadge from '#lib/components/game/AwardBadge.svelte';
+	import ScenarioIcon from '#lib/components/game/ScenarioIcon.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { clock, trophyCount, type TrophyKind } from '#lib/domain/modes.ts';
-	import { scenarioLabel, scenarioOrder, type AwardKind } from '#lib/domain/scenarios.ts';
+	import {
+		SCENARIOS,
+		gameOf,
+		isGameScenario,
+		scenarioLabel,
+		scenarioOrder
+	} from '#lib/domain/scenarios.ts';
 	import { dateTime, mistakes } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const KINDS: TrophyKind[] = ['bronze', 'silver', 'gold'];
+	/** Prizes counted on the board: the labyrinth has no gold seal. */
+	const kindsOf = (id: string): TrophyKind[] =>
+		id === 'maze' ? ['bronze', 'silver'] : ['bronze', 'silver', 'gold'];
+	const countLabel = (id: string, kind: TrophyKind, n: number) =>
+		id === 'race' || !isGameScenario(id)
+			? trophyCount(kind, n)
+			: `${SCENARIOS[id].texts.awardLabel(kind)}: ${n}`;
 
 	const boards = $derived(
 		scenarioOrder(data.trophies.map((t) => t.scenario)).map((id) => {
@@ -19,7 +32,7 @@
 				id,
 				label: scenarioLabel(id),
 				trophies: list,
-				counts: KINDS.map((kind) => ({ kind, n: list.filter((t) => t.kind === kind).length }))
+				counts: kindsOf(id).map((kind) => ({ kind, n: list.filter((t) => t.kind === kind).length }))
 			};
 		})
 	);
@@ -56,68 +69,100 @@
 
 	{#if data.trophies.length === 0}
 		<p class="empty">
-			Hier ist noch Platz für Pokale. Fahre ein Rennen bis ins Ziel und hole dir deinen ersten!
+			Hier ist noch Platz für Pokale, Fotos und Urkunden. Schaffe eine Übung bis zum Ende und hol
+			dir deinen ersten Preis!
 		</p>
 	{:else}
 		{#each boards as b (b.id)}
 			<section class="scenario" aria-labelledby="sc-{b.id}">
 				<div class="board">
 					<h2 id="sc-{b.id}">
-						{#if b.id === 'race'}<RaceCar model="racer" color="blue" size={64} />{/if}
-						{b.label}
+						{#if isGameScenario(b.id)}<ScenarioIcon scenario={b.id} size={64} />{/if}
+						{scenarioLabel(b.id)}
 					</h2>
-					<ul class="counts">
-						{#each b.counts as c (c.kind)}
-							<li class:none={c.n === 0} aria-label={trophyCount(c.kind, c.n)}>
-								{#if c.kind === 'bronze' || c.kind === 'silver' || c.kind === 'gold'}
-									<span class="mini"><Trophy kind={c.kind} /></span>
-								{:else}
-									<span class="mini"><AwardBadge scenario="race" kind={c.kind as AwardKind} /></span
-									>
-								{/if}
-								<span class="n" aria-hidden="true">× {c.n}</span>
-							</li>
-						{/each}
-					</ul>
+					{#if b.id === 'rocket'}
+						<p class="album-count">
+							{data.album.seen} von {data.album.available} Außerirdischen gesichtet
+						</p>
+					{:else}
+						<ul class="counts">
+							{#each b.counts as c (c.kind)}
+								<li class:none={c.n === 0} aria-label={countLabel(b.id, c.kind, c.n)}>
+									<span class="mini"><AwardBadge scenario={gameOf(b.id)} kind={c.kind} /></span>
+									<span class="n" aria-hidden="true">× {c.n}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
 				</div>
 
-				<div class="shelf">
-					{#if overflow[b.id]}
-						<button
-							type="button"
-							class="arrow"
-							aria-label="Weiter nach links"
-							onclick={() => scroll(b.id, -1)}>◀</button
-						>
-					{/if}
-					<ul class="band" bind:this={bands[b.id]} onscroll={measure}>
-						{#each b.trophies as t (t.id)}
-							<li class="trophy">
-								<a class="item" href="/ueben/vitrine/{t.id}">
-									{#if t.kind === 'record'}
-										<div class="cup"><AwardBadge scenario="race" kind="record" label /></div>
-									{:else}
-										<div class="cup"><Trophy kind={t.kind} label /></div>
-									{/if}
-									<span class="set">{t.setName}</span>
-									{#if t.mode === 'time' && t.durationMs !== null}
-										<span class="time">Zeit: {clock(t.durationMs)}</span>
-									{/if}
-									<span class="meta">{dateTime(t.earnedAt)} Uhr</span>
-									<span class="meta">{mistakes(t.mistakes)}</span>
-								</a>
+				{#if b.id === 'rocket'}
+					<ul class="album">
+						{#each data.album.species as a (a.id)}
+							<li>
+								{#if a.seen}
+									<a class="slot" href="/ueben/vitrine/alien/{a.id}">
+										<Alien species={a.id} pose="wave" label={a.name} />
+										<span class="set">{a.name}</span>
+										<span class="meta">{a.photos} {a.photos === 1 ? 'Foto' : 'Fotos'}</span>
+									</a>
+								{:else}
+									<div class="slot unseen">
+										<Alien species={a.id} silhouette label="?" />
+										<span class="set" aria-hidden="true">?</span>
+									</div>
+								{/if}
 							</li>
 						{/each}
 					</ul>
-					{#if overflow[b.id]}
-						<button
-							type="button"
-							class="arrow"
-							aria-label="Weiter nach rechts"
-							onclick={() => scroll(b.id, 1)}>▶</button
-						>
-					{/if}
-				</div>
+				{:else}
+					<div class="shelf">
+						{#if overflow[b.id]}
+							<button
+								type="button"
+								class="arrow"
+								aria-label="Weiter nach links"
+								onclick={() => scroll(b.id, -1)}>◀</button
+							>
+						{/if}
+						<ul class="band" bind:this={bands[b.id]} onscroll={measure}>
+							{#each b.trophies as t (t.id)}
+								<li class="trophy">
+									<a class="item" href="/ueben/vitrine/{t.id}">
+										<div class="cup">
+											{#if b.id === 'maze' && t.meta.seed !== undefined}
+												<MazeCertificate
+													seed={t.meta.seed}
+													world={t.meta.world ?? 0}
+													n={t.meta.n ?? 1}
+													choices={t.meta.choices ?? []}
+													kind={t.kind}
+													label
+												/>
+											{:else}
+												<AwardBadge scenario={gameOf(b.id)} kind={t.kind} label />
+											{/if}
+										</div>
+										<span class="set">{t.setName}</span>
+										{#if t.mode === 'time' && t.durationMs !== null}
+											<span class="time">Zeit: {clock(t.durationMs)}</span>
+										{/if}
+										<span class="meta">{dateTime(t.earnedAt)} Uhr</span>
+										<span class="meta">{mistakes(t.mistakes)}</span>
+									</a>
+								</li>
+							{/each}
+						</ul>
+						{#if overflow[b.id]}
+							<button
+								type="button"
+								class="arrow"
+								aria-label="Weiter nach rechts"
+								onclick={() => scroll(b.id, 1)}>▶</button
+							>
+						{/if}
+					</div>
+				{/if}
 			</section>
 		{/each}
 	{/if}
@@ -178,6 +223,44 @@
 		font-size: 1.8rem;
 		font-weight: 800;
 		font-variant-numeric: tabular-nums;
+	}
+	.album-count {
+		margin: 0;
+		font-size: 1.3rem;
+		font-weight: 800;
+	}
+	.album {
+		list-style: none;
+		margin: var(--space-3) 0 0;
+		padding: var(--space-3);
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+		gap: var(--space-3);
+		background: #1f2a4d;
+		border-radius: 1rem;
+	}
+	.slot {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-1);
+		padding: var(--space-2);
+		border-radius: 0.8rem;
+		background: #2c3a66;
+		color: #fff;
+		text-decoration: none;
+		text-align: center;
+		height: 100%;
+	}
+	a.slot:hover,
+	a.slot:focus-visible {
+		background: #3b4c80;
+	}
+	.slot .meta {
+		color: #c8d2f0;
+	}
+	.slot.unseen {
+		background: #26325a;
 	}
 	.shelf {
 		display: flex;
