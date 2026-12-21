@@ -1,20 +1,29 @@
 <script lang="ts">
 	import RaceCar from '#lib/components/race/RaceCar.svelte';
-	import Icon from '#lib/components/Icon.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
-	import Trophy from '#lib/components/Trophy.svelte';
-	import { MODE_HELP, MODE_LABEL, clock, clockPrecise, trophyFor } from '#lib/domain/modes.ts';
+	import AwardBadge from '#lib/components/game/AwardBadge.svelte';
+	import ScenarioIcon from '#lib/components/game/ScenarioIcon.svelte';
+	import { MODE_LABEL, clock, clockPrecise } from '#lib/domain/modes.ts';
+	import { SCENARIOS, awardFor, type GameScenario } from '#lib/domain/scenarios.ts';
 	import { date, truncate } from '#lib/format.ts';
+	import type { RaceGroup } from '#lib/server/services/sets.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	// only one set is open at a time; a single set starts open
+	// only one card is open at a time; a single card starts open
 	let chosen = $state<string | null | undefined>(undefined);
 	const open = $derived(
-		chosen !== undefined ? chosen : data.races.length === 1 ? data.races[0].setId : null
+		chosen !== undefined ? chosen : data.races.length === 1 ? data.races[0].key : null
 	);
-	const toggle = (id: string) => (chosen = open === id ? null : id);
+	const toggle = (key: string) => (chosen = open === key ? null : key);
+	/** Card "Kind wählt das Spiel": the game the child looks at. */
+	let picked = $state<Record<string, GameScenario>>({});
+	const gameOfCard = (r: RaceGroup) => picked[r.key] ?? r.games[0]?.scenario ?? 'race';
+	const variantsOf = (r: RaceGroup) =>
+		r.scenario === 'choice'
+			? (r.games.find((g) => g.scenario === gameOfCard(r))?.variants ?? [])
+			: r.variants;
 </script>
 
 <svelte:head><title>Üben – Antonia</title></svelte:head>
@@ -39,19 +48,20 @@
 			Gerade gibt es keine Aufgaben für dich. Frag deine Lehrerin oder deinen Lehrer.
 		</p>
 	{:else}
-		<h2>Deine Rennen</h2>
+		<h2>Deine Übungen</h2>
 		<ul class="cards">
-			{#each data.races as r (r.setId)}
-				{@const isOpen = open === r.setId}
+			{#each data.races as r (r.key)}
+				{@const isOpen = open === r.key}
 				<li class="race-card" class:open={isOpen}>
 					<button
 						type="button"
 						class="race-head"
 						aria-expanded={isOpen}
-						aria-controls="modes-{r.setId}"
-						onclick={() => toggle(r.setId)}
+						aria-controls="modes-{r.key}"
+						onclick={() => toggle(r.key)}
 					>
 						<span class="arrow" aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+						<span class="sc"><ScenarioIcon scenario={r.scenario} size={44} label /></span>
 						<span class="head-text">
 							<span class="title">{r.setName}</span>
 							{#if r.description}
@@ -62,10 +72,9 @@
 								{#if r.endsOn}· bis {date(r.endsOn)}{/if}
 							</span>
 						</span>
-						{#if !isOpen}
+						{#if !isOpen && r.scenario !== 'choice'}
 							<span class="cups">
 								{#each r.variants as v (v.assignmentId + v.mode)}
-									{@const kind = trophyFor(v.mode)}
 									{@const won = v.mode === 'record' ? !!v.best : v.stars > 0}
 									<span
 										class="mini"
@@ -73,27 +82,41 @@
 										role="img"
 										aria-label="{MODE_LABEL[v.mode]}: {won ? 'geschafft' : 'noch offen'}"
 									>
-										{#if kind}<Trophy {kind} size={30} />{:else}<Icon
-												name="stopwatch"
-												size={28}
-											/>{/if}
+										<AwardBadge
+											scenario={v.scenario}
+											kind={awardFor(v.scenario, v.mode)}
+											size={30}
+										/>
 									</span>
 								{/each}
 							</span>
 						{/if}
 					</button>
-					<div class="modes" id="modes-{r.setId}" hidden={!isOpen}>
-						{#each r.variants as v (v.assignmentId + v.mode)}
+					<div class="modes" id="modes-{r.key}" hidden={!isOpen}>
+						{#if r.scenario === 'choice'}
+							<div class="games" role="group" aria-label="Spiel auswählen">
+								{#each r.games as g (g.scenario)}
+									<button
+										type="button"
+										class="game-btn"
+										aria-pressed={gameOfCard(r) === g.scenario}
+										onclick={() => (picked[r.key] = g.scenario)}
+									>
+										<ScenarioIcon scenario={g.scenario} size={36} />
+										{SCENARIOS[g.scenario].label}
+									</button>
+								{/each}
+							</div>
+						{/if}
+						{#each variantsOf(r) as v (v.assignmentId + v.mode)}
 							{@const label = `${MODE_LABEL[v.mode]}${v.mode === 'time' ? ` · ${clock(v.targetTime * 1000)}` : ''}`}
-							{@const kind = trophyFor(v.mode)}
+							{@const kind = awardFor(v.scenario, v.mode)}
 							{#if v.mode === 'record' && !v.best}
 								<div class="mode record locked">
-									<span class="cup"><Icon name="stopwatch" size={34} /></span>
+									<span class="cup"><AwardBadge scenario={v.scenario} {kind} size={34} /></span>
 									<span class="mode-text">
 										<strong>{label}</strong>
-										<small
-											>Fahre zuerst einmal „Fehlerfrei“, dann kannst du deine Bestzeit jagen.</small
-										>
+										<small>{SCENARIOS[v.scenario].texts.recordLocked}</small>
 									</span>
 								</div>
 							{:else}
@@ -105,15 +128,11 @@
 										? `${r.setName} – ${label}, Bestzeit ${clockPrecise(v.best.durationMs)} vom ${date(v.best.at)}`
 										: `${r.setName} – ${label}, ${v.stars} Sterne`}
 								>
-									{#if kind}
-										<span class="cup"><Trophy {kind} /></span>
-									{:else}
-										<span class="cup"><Icon name="stopwatch" size={34} /></span>
-									{/if}
+									<span class="cup"><AwardBadge scenario={v.scenario} {kind} size={34} /></span>
 									<span class="mode-text">
 										<strong>{label}</strong>
 										<small>
-											{MODE_HELP[v.mode]}
+											{SCENARIOS[v.scenario].texts.modeHelp[v.mode]}
 											{#if v.endsOn}· bis {date(v.endsOn)}{/if}
 										</small>
 									</span>
@@ -325,5 +344,32 @@
 	}
 	.stars .on {
 		color: #f2b705;
+	}
+	.sc {
+		flex: none;
+		display: flex;
+	}
+	.games {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin-bottom: var(--space-2);
+	}
+	.game-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 3.75rem;
+		padding: var(--space-2) var(--space-3);
+		border: 3px solid var(--color-border);
+		border-radius: 1rem;
+		background: #fff;
+		font: inherit;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.game-btn[aria-pressed='true'] {
+		border-color: var(--color-primary);
+		background: #f4f8ff;
 	}
 </style>
