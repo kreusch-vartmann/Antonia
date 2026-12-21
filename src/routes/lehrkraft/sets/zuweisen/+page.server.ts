@@ -6,6 +6,7 @@ import { listStudents } from '#lib/server/services/students.ts';
 import { listGroups } from '#lib/server/services/groups.ts';
 import { guarded, isUuid, str, strs } from '#lib/server/forms.ts';
 import { RUN_MODES } from '#lib/domain/modes.ts';
+import { cleanScenarios } from '#lib/domain/scenarios.ts';
 import { ValidationError } from '#lib/server/services/accounts.ts';
 import { setWorkload, suggestTargets } from '#lib/server/services/timing.ts';
 
@@ -54,6 +55,7 @@ export const actions: Actions = {
 					setId,
 					studentIds,
 					modes: [...RUN_MODES],
+					scenarios: cleanScenarios(strs(form, 'scenario')),
 					targetTimes
 				});
 				done++;

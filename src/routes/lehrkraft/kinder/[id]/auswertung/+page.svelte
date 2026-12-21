@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { MODE_LABEL } from '#lib/domain/modes.ts';
+	import { scenarioLabel } from '#lib/domain/scenarios.ts';
 	import { ERROR_PATTERN_LABELS } from '#lib/domain/formats/arithmetic.ts';
 	import PeriodPicker from '#lib/components/PeriodPicker.svelte';
 	import {
@@ -79,7 +80,8 @@
 			<table>
 				<thead>
 					<tr
-						><th>Datum</th><th>Set</th><th>Rennart</th><th>Status</th><th class="num">Aufgaben</th
+						><th>Datum</th><th>Set</th><th>Spiel</th><th>Rennart</th><th>Status</th><th class="num"
+							>Aufgaben</th
 						><th class="num">sofort richtig</th><th>Dauer</th><th>Sterne</th><th class="no-print"
 							>Zeitwertung</th
 						><th class="no-print"></th></tr
@@ -90,6 +92,7 @@
 						<tr class:muted={run.excludedFromTiming}>
 							<td>{dateTime(run.startedAt)}</td>
 							<td>{run.setName}</td>
+							<td>{scenarioLabel(run.scenario)}</td>
 							<td>{MODE_LABEL[run.mode]}</td>
 							<td>{RUN_STATUS[run.status] ?? run.status}</td>
 							<td class="num">

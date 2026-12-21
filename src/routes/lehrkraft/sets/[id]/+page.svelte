@@ -2,10 +2,13 @@
 	import { enhance } from '$app/forms';
 	import SettingsEditor from '#lib/components/SettingsEditor.svelte';
 	import ModePicker from '#lib/components/ModePicker.svelte';
+	import ScenarioPicker from '#lib/components/ScenarioPicker.svelte';
+	import ScenarioIcon from '#lib/components/game/ScenarioIcon.svelte';
 	import GroupPicker from '#lib/components/GroupPicker.svelte';
 	import QuantityVisual from '#lib/components/visual/QuantityVisual.svelte';
 	import { sectionsByClass } from '#lib/domain/groups.ts';
 	import { MODE_LABEL } from '#lib/domain/modes.ts';
+	import { scenarioLabel, type AssignScenario } from '#lib/domain/scenarios.ts';
 	import { resolveSettings } from '#lib/domain/settings.ts';
 	import { date, fullName, stars } from '#lib/format.ts';
 	import type { PageProps } from './$types';
@@ -14,6 +17,7 @@
 	const setResolved = $derived(resolveSettings({}));
 	let pickerKey = $state(0);
 	let selectedStudents = $state<string[]>([]);
+	let scenarios = $state<AssignScenario[]>(['race']);
 	const sections = $derived(sectionsByClass(data.students, data.groups));
 	const forAssignment = $derived(resolveSettings({ set: data.set.settings }));
 	const kids = $derived(
@@ -137,9 +141,9 @@
 			<table>
 				<thead
 					><tr
-						><th>Kind</th><th>Zeitraum</th><th>Rennarten</th><th class="num">Rennen</th><th
-							>Beste</th
-						><th></th></tr
+						><th>Kind</th><th>Zeitraum</th><th>Spiel</th><th>Rennarten</th><th class="num"
+							>Rennen</th
+						><th>Beste</th><th></th></tr
 					></thead
 				>
 				<tbody>
@@ -151,6 +155,10 @@
 									? date(a.endsOn)
 									: 'offen'}</td
 							>
+							<td class="game">
+								<ScenarioIcon scenario={a.scenario} size={28} />
+								{scenarioLabel(a.scenario)}
+							</td>
 							<td>{a.modes.map((m) => MODE_LABEL[m]).join(', ')}</td>
 							<td class="num">{a.runs}</td>
 							<td>{stars(a.bestStars)}</td>
@@ -200,12 +208,14 @@
 				<label class="field"><span>Ab (optional)</span><input type="date" name="startsOn" /></label>
 				<label class="field"><span>Bis (optional)</span><input type="date" name="endsOn" /></label>
 			</div>
+			<ScenarioPicker bind:selected={scenarios} />
 			{#key pickerKey}
 				<ModePicker
 					taskCount={data.items.length}
 					inputCount={data.inputCount}
 					rounds={forAssignment.values.rounds}
 					{kids}
+					{scenarios}
 				/>
 			{/key}
 			<SettingsEditor
@@ -218,7 +228,9 @@
 			/>
 			{#if form?.saved === 'assign'}<p class="success" role="status">Zugewiesen.</p>{/if}
 			<div>
-				<button class="btn btn-primary" disabled={data.items.length === 0}>Zuweisen</button>
+				<button class="btn btn-primary" disabled={data.items.length === 0 || scenarios.length === 0}
+					>Zuweisen</button
+				>
 			</div>
 		</form>
 	{/if}

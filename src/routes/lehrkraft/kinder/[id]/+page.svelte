@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import StudentFields from '#lib/components/StudentFields.svelte';
+	import ScenarioIcon from '#lib/components/game/ScenarioIcon.svelte';
 	import { MODE_LABEL, clock, clockPrecise } from '#lib/domain/modes.ts';
+	import { scenarioLabel } from '#lib/domain/scenarios.ts';
 	import { date, dateTime, fullName, stars } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
@@ -127,6 +129,9 @@
 				<ul class="assignments">
 					{#each race.assignments as a (a.id)}
 						<li class:archived={a.archived}>
+							<span class="game" title={scenarioLabel(a.scenario)}
+								><ScenarioIcon scenario={a.scenario} size={28} label /></span
+							>
 							<span class="period">
 								{a.startsOn ? date(a.startsOn) : 'ab sofort'} – {a.endsOn
 									? date(a.endsOn)
@@ -144,6 +149,11 @@
 								{/each}
 							</span>
 							<span class="muted">{a.runs} Rennen</span>
+							{#if a.best && a.scenario !== 'race'}
+								<span class="muted"
+									>Bestzeit: <strong>{clockPrecise(a.best.durationMs)}</strong></span
+								>
+							{/if}
 							{#if a.editable}
 								<a class="btn small" href="/lehrkraft/zuweisungen/{a.id}">Einstellungen</a>
 							{/if}
@@ -179,6 +189,30 @@
 		{/each}
 	{/if}
 </section>
+
+{#if data.aliens.seen > 0}
+	<section class="card stack">
+		<h2>Außerirdische (Raketenstart)</h2>
+		<p>{data.aliens.seen} von {data.aliens.available} Arten gesichtet.</p>
+		{#if data.aliens.seen >= data.aliens.available && data.aliens.available < data.aliens.max}
+			<form method="POST" action="?/unlockAliens" use:enhance class="row">
+				<button class="btn">10 neue Arten freischalten</button>
+			</form>
+		{:else if data.aliens.seen >= data.aliens.max}
+			<p class="muted small">Alle {data.aliens.max} Arten sind entdeckt.</p>
+		{:else}
+			<p class="muted small">
+				Neue Arten lassen sich freischalten, wenn das Kind alle bisherigen entdeckt hat.
+			</p>
+		{/if}
+		{#if form && 'aliensUnlocked' in form && form.aliensUnlocked}
+			<p class="success" role="status">Freigeschaltet.</p>
+		{/if}
+		{#if form && 'error' in form && form.error}<p class="error" role="alert">
+				{form.error}
+			</p>{/if}
+	</section>
+{/if}
 
 {#if owner}
 	<section class="card stack">

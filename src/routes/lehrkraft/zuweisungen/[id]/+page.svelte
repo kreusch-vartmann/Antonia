@@ -2,6 +2,8 @@
 	import { enhance } from '$app/forms';
 	import SettingsEditor from '#lib/components/SettingsEditor.svelte';
 	import ModePicker from '#lib/components/ModePicker.svelte';
+	import ScenarioIcon from '#lib/components/game/ScenarioIcon.svelte';
+	import { scenarioLabel } from '#lib/domain/scenarios.ts';
 	import {
 		DEFAULT_SETTINGS,
 		LAYER_LABELS,
@@ -21,6 +23,12 @@
 
 <p><a href="/lehrkraft/sets/{a.set.id}">← {a.set.name}</a></p>
 <h1>Zuweisung: {a.set.name} → {fullName(a.student)}</h1>
+
+<p class="row">
+	<ScenarioIcon scenario={a.assignment.scenario} size={36} />
+	<span>Spiel: <strong>{scenarioLabel(a.assignment.scenario)}</strong></span>
+	<span class="muted small">(für ein anderes Spiel eine neue Zuweisung anlegen)</span>
+</p>
 
 <form
 	method="POST"
@@ -53,6 +61,7 @@
 			inputCount={data.inputCount}
 			rounds={data.effective.values.rounds}
 			kids={[{ id: a.student.id, name: fullName(a.student), typicalMs: data.typicalMs }]}
+			scenarios={[a.assignment.scenario]}
 		/>
 		<SettingsEditor
 			level="assignment"

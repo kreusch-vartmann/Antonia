@@ -4,13 +4,14 @@
 	import DurationInput from './DurationInput.svelte';
 	import { seconds } from '#lib/format.ts';
 	import {
-		MODE_HELP,
 		MODE_LABEL,
+		MODE_TEACHER_HELP,
 		RUN_MODES,
 		clock,
 		trophyFor,
 		type RunMode
 	} from '#lib/domain/modes.ts';
+	import type { AssignScenario } from '#lib/domain/scenarios.ts';
 	import { averageMs, suggestTargetSeconds } from '#lib/domain/timing.ts';
 
 	interface Props {
@@ -26,6 +27,8 @@
 		inputCount?: number;
 		/** Children the set goes to, with their typical time per input in ms (null = no data yet). */
 		kids?: { id: string; name: string; typicalMs: number | null }[];
+		/** Games of the assignment: the labyrinth has no timed modes. */
+		scenarios?: AssignScenario[];
 	}
 
 	let {
@@ -34,8 +37,15 @@
 		taskCount = 0,
 		rounds = 1,
 		inputCount = 0,
-		kids = []
+		kids = [],
+		scenarios = ['race']
 	}: Props = $props();
+
+	const mazeOnly = $derived(scenarios.length > 0 && scenarios.every((s) => s === 'maze'));
+	const withMaze = $derived(scenarios.includes('maze') && !mazeOnly);
+	const shown = $derived(
+		mazeOnly ? RUN_MODES.filter((m) => m === 'normal' || m === 'flawless') : RUN_MODES
+	);
 
 	// svelte-ignore state_referenced_locally
 	let timeChecked = $state(selected.includes('time'));
@@ -77,14 +87,19 @@
 </script>
 
 <fieldset class="modes">
-	<legend>Rennarten</legend>
+	<legend>Bearbeitungsarten</legend>
 	<p class="muted small">
-		Das Kind kann nur die angehakten Rennarten mit diesem Set fahren. Für jede Rennart bekommt es
-		einen eigenen Pokal. „Bestzeit jagen“ gibt keinen Pokal: Dort fährt das Kind gegen seine eigene
-		Bestzeit aus „Fehlerfrei“. Eine Eingabe ist alles, was das Kind mit dem Haken bestätigt;
-		abgebrochene Rennen zählen nicht für die Zeit.
+		Das Kind kann nur die angehakten Bearbeitungsarten nutzen. Für jede Art bekommt es einen eigenen
+		Preis (Pokal, Foto oder Urkunde). „Bestzeit jagen“ braucht eine Bestzeit aus „Fehlerfrei“ im
+		selben Spiel. Eine Eingabe ist alles, was das Kind mit dem Haken bestätigt; abgebrochene Läufe
+		zählen nicht für die Zeit.
 	</p>
-	{#each RUN_MODES as m (m)}
+	{#if withMaze}
+		<p class="muted small">
+			Im Labyrinth gibt es nur „Normal“ und „Fehlerfrei“. Die anderen Arten gelten dort nicht.
+		</p>
+	{/if}
+	{#each shown as m (m)}
 		<label class="mode">
 			<input
 				type="checkbox"
@@ -110,7 +125,7 @@
 			<span>
 				<strong>{MODE_LABEL[m]}</strong>
 				<small class="muted">
-					{MODE_HELP[m]}
+					{MODE_TEACHER_HELP[m]}
 					{#if m === 'record' && !flawlessChecked}Dafür muss „Fehlerfrei“ angehakt sein.{/if}
 				</small>
 			</span>

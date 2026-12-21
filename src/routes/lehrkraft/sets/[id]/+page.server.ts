@@ -16,6 +16,7 @@ import { guarded, isUuid, str, strs } from '#lib/server/forms.ts';
 import { DISPLAY_KEYS, layerFromForm } from '#lib/domain/settings.ts';
 import { updatePreferences } from '#lib/server/services/preferences.ts';
 import { cleanModes } from '#lib/domain/modes.ts';
+import { cleanScenarios } from '#lib/domain/scenarios.ts';
 import { formatOf } from '#lib/domain/formats/index.ts';
 import { contentKind } from '#lib/domain/numberRange.ts';
 import { inputCount } from '#lib/domain/timing.ts';
@@ -136,6 +137,7 @@ export const actions: Actions = {
 				endsOn: str(form, 'endsOn') || null,
 				settings: layerFromForm(form),
 				modes: cleanModes(strs(form, 'mode')),
+				scenarios: cleanScenarios(strs(form, 'scenario')),
 				targetTimes
 			});
 			return { saved: 'assign' };

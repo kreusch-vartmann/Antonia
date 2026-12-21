@@ -18,6 +18,7 @@ import {
 	unshareStudent
 } from '#lib/server/services/access.ts';
 import { racesForStudent } from '#lib/server/services/sets.ts';
+import { alienAlbum, unlockAliens } from '#lib/server/services/aliens.ts';
 import { listGroups, setStudentGroups } from '#lib/server/services/groups.ts';
 import { resetProgress } from '#lib/server/services/progress.ts';
 import { audit } from '#lib/server/services/audit.ts';
@@ -32,6 +33,7 @@ export const load: PageServerLoad = async (event) => {
 	const student = await getStudent(db(), teacherId, event.params.id);
 	if (!student) error(404, 'Nicht gefunden');
 	const races = await racesForStudent(db(), teacherId, student.id);
+	const { seen, available, max } = await alienAlbum(db(), student.id);
 	const groups = await listGroups(db(), teacherId);
 	const myGroups = {
 		classId: groups.find((g) => g.kind === 'class' && g.memberIds.includes(student.id))?.id ?? '',
@@ -51,6 +53,7 @@ export const load: PageServerLoad = async (event) => {
 				displayName: student.displayName
 			},
 			races,
+			aliens: { seen, available, max },
 			groups,
 			myGroups
 		};
@@ -62,6 +65,7 @@ export const load: PageServerLoad = async (event) => {
 		student: safe,
 		hasStoredPassword: passwordEnc !== null,
 		races,
+		aliens: { seen, available, max },
 		groups,
 		myGroups,
 		shares: await listShares(db(), student.id),
@@ -141,6 +145,13 @@ export const actions: Actions = {
 		return guarded(async () => {
 			await unshareStudent(db(), teacherId, event.params.id, other);
 			return { unshared: true };
+		});
+	},
+	unlockAliens: async (event) => {
+		const teacherId = requireTeacher(event);
+		return guarded(async () => {
+			await unlockAliens(db(), teacherId, event.params.id);
+			return { aliensUnlocked: true };
 		});
 	},
 	logoutAll: async (event) => {
