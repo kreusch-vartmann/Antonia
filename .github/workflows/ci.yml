@@ -86,6 +86,14 @@ jobs:
           --project iphone-webkit --project iphone-se-webkit
       - if: failure()
         run: cat app.log
+      # screenshots and page snapshots of failed browser tests
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore
 
   docker:
     name: Docker-Image bauen
