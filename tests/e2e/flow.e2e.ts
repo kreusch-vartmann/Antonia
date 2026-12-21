@@ -200,8 +200,9 @@ test('teacher sees the evaluation', async ({ page }) => {
 	// assignments page: the child expands, the cell links to all passes of the race mode
 	await page.goto('/lehrkraft/zuweisungen');
 	await page.getByRole('button', { name: /Testkind/ }).click();
-	await expect(page.getByRole('cell', { name: /1×/ })).toBeVisible();
-	await page.getByRole('cell', { name: /1×/ }).getByRole('link').first().click();
+	// anchored: the cell of the child's detail table is nested in a cell whose name contains it too
+	await expect(page.getByRole('cell', { name: /^1×/ })).toBeVisible();
+	await page.getByRole('cell', { name: /^1×/ }).getByRole('link').first().click();
 	await expect(page.getByRole('heading', { name: /Testkind/ })).toBeVisible();
 	await expect(page.getByRole('table')).toBeVisible();
 	await a11y(page);
