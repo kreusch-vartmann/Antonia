@@ -17,7 +17,7 @@
 	async function start(fresh: boolean) {
 		busy = true;
 		error = null;
-		const r = await startRun(data.assignmentId, data.mode, fresh);
+		const r = await startRun(data.assignmentId, data.mode, fresh, data.scenario);
 		busy = false;
 		if (r.ok) {
 			payload = r.data;

@@ -60,8 +60,8 @@ async function post<T>(url: string, body: unknown, retries: number): Promise<Api
 	}
 }
 
-export function startRun(assignmentId: string, mode: string, fresh: boolean) {
-	return post<RunPayload>('/api/run/start', { assignmentId, mode, fresh }, 2);
+export function startRun(assignmentId: string, mode: string, fresh: boolean, scenario?: string) {
+	return post<RunPayload>('/api/run/start', { assignmentId, mode, fresh, scenario }, 2);
 }
 
 export function sendAction(runId: string, action: Record<string, unknown>) {

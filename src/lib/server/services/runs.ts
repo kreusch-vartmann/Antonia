@@ -28,7 +28,16 @@ import {
 	type RunState,
 	type RunView
 } from '#lib/domain/run/engine.ts';
-import { type AwardKind, type AwardMeta, awardFor, isGameScenario } from '#lib/domain/scenarios.ts';
+import {
+	type AwardKind,
+	type AwardMeta,
+	awardFor,
+	GAME_SCENARIOS,
+	gameOf,
+	type GameScenario,
+	isGameScenario
+} from '#lib/domain/scenarios.ts';
+import type { Branch } from '#lib/domain/maze.ts';
 import { randomSeed } from '#lib/domain/random.ts';
 import { activeAssignmentsForChild, bestTimes, type BestTime } from './sets';
 import { ValidationError } from './accounts';
@@ -64,6 +73,10 @@ interface StoredRun {
 	assignmentId: string;
 	setId: string;
 	engine: RunState;
+	/** Game of the run; missing in runs stored before the games existed (= race). */
+	scenario?: GameScenario;
+	/** Labyrinth: seed and world of the child's labyrinth and the ways chosen so far. */
+	maze?: { seed: number; world: number; choices: Branch[] };
 	/** Last client action (ms epoch); missing in older states = engine.startedAt. */
 	lastActionAt?: number;
 	/** Dedupe of retried requests: id and feedback of the last applied action. */
@@ -91,7 +104,11 @@ export interface RunPayload {
 }
 
 const runKey = (id: string) => `run:${id}`;
-const activeKey = (assignmentId: string, mode: RunMode) => `activerun:${assignmentId}:${mode}`;
+/** Rennen behalten den alten Schlüssel, damit laufende Rennen nach dem Update weiterlaufen. */
+const activeKey = (assignmentId: string, scenario: GameScenario, mode: RunMode) =>
+	scenario === 'race'
+		? `activerun:${assignmentId}:${mode}`
+		: `activerun:${assignmentId}:${scenario}:${mode}`;
 
 // Serialise actions per run within this process (double taps etc.).
 const locks = new Map<string, Promise<unknown>>();
@@ -168,20 +185,31 @@ export async function startOrResumeRun(
 	assignmentId: string,
 	mode: RunMode = 'normal',
 	now = Date.now(),
-	opts: { fresh?: boolean } = {}
+	opts: { fresh?: boolean; scenario?: GameScenario } = {}
 ): Promise<RunPayload> {
 	const active = await activeAssignmentsForChild(db, studentId);
 	const available = active.find((a) => a.id === assignmentId);
 	if (!available) throw new RunError('not_available', 'Diese Aufgabe ist nicht verfügbar.');
-	if (!available.modes.includes(mode))
-		throw new RunError('mode_locked', 'Diese Rennart ist für dich gerade nicht freigegeben.');
-	if (mode === 'record' && !available.best)
-		throw new RunError(
-			'mode_locked',
-			'Fahre zuerst einmal „Fehlerfrei“, dann kannst du deine Bestzeit jagen.'
-		);
 
-	const existingId = await kv.get(activeKey(assignmentId, mode));
+	// Determine the game scenario
+	let scenario: GameScenario;
+	if (available.scenario === 'choice') {
+		if (!opts.scenario) throw new RunError('not_available', 'Bitte wähle zuerst ein Spiel aus.');
+		scenario = opts.scenario;
+	} else {
+		if (opts.scenario && opts.scenario !== available.scenario)
+			throw new RunError('not_available', 'Diese Aufgabe ist nicht verfügbar.');
+		scenario = available.scenario;
+	}
+
+	// Check mode availability for the selected game
+	const game = available.games[scenario];
+	if (!game || !game.modes.includes(mode))
+		throw new RunError('mode_locked', 'Diese Bearbeitungsart ist für dich gerade nicht freigegeben.');
+	if (mode === 'record' && !game.best)
+		throw new RunError('mode_locked', 'Fahre zuerst einmal „Fehlerfrei“, dann kannst du deine Bestzeit jagen.');
+
+	const existingId = await kv.get(activeKey(assignmentId, scenario, mode));
 	if (existingId) {
 		const s = await load(kv, existingId);
 		if (s && s.studentId === studentId && s.engine.status === 'running') {
@@ -230,7 +258,6 @@ export async function startOrResumeRun(
 		)
 	}));
 
-	const scenario = isGameScenario(row.set.scenario) ? row.set.scenario : 'race';
 	const engine = createRun({ tasks, settings: runLevel, seed: randomSeed(), now, mode, scenario });
 	const [r] = await db
 		.insert(run)
@@ -252,22 +279,24 @@ export async function startOrResumeRun(
 		assignmentId,
 		setId: row.set.id,
 		engine,
+		scenario,
 		lastActionAt: now
 	};
 	await save(kv, stored);
-	await kv.set(activeKey(assignmentId, mode), r.id, RUN_TTL);
+	await kv.set(activeKey(assignmentId, scenario, mode), r.id, RUN_TTL);
 	return payload(db, stored, now);
 }
 
-/** Read-only: an unfinished run of this assignment and mode that can still be resumed. */
+/** Read-only: an unfinished run of this assignment, scenario and mode that can still be resumed. */
 export async function findResumable(
 	kv: Kv,
 	studentId: string,
 	assignmentId: string,
 	mode: RunMode,
-	now = Date.now()
+	now = Date.now(),
+	scenario: GameScenario = 'race'
 ): Promise<{ runId: string; done: number; total: number } | null> {
-	const id = await kv.get(activeKey(assignmentId, mode));
+	const id = await kv.get(activeKey(assignmentId, scenario, mode));
 	if (!id) return null;
 	const s = await load(kv, id);
 	if (!s || s.studentId !== studentId || s.engine.status !== 'running') return null;
@@ -390,7 +419,7 @@ async function persistEnd(db: Db, kv: Kv, s: StoredRun) {
 		})
 		.where(eq(run.id, s.runId));
 	if (s.engine.status === 'finished') await awardTrophy(db, s, res?.durationMs ?? null);
-	await kv.del(activeKey(s.assignmentId, s.engine.mode ?? 'normal'));
+	await kv.del(activeKey(s.assignmentId, gameOf(s.scenario), s.engine.mode ?? 'normal'));
 	await save(kv, s); // keep result viewable for a while
 }
 
@@ -401,6 +430,7 @@ export type RunAction =
 	| { type: 'show'; key: string; actionId?: string }
 	| { type: 'unknown'; key: string; actionId?: string }
 	| { type: 'proceed'; key: string; actionId?: string }
+	| { type: 'choose'; fork: number; branch: 0 | 1; actionId?: string }
 	| { type: 'tick' }
 	| { type: 'abort'; actionId?: string };
 
@@ -469,15 +499,17 @@ export async function getRunPayload(
 
 /** Aborts all runs of an assignment that are still going on (e.g. after the progress was reset). */
 export async function abortActiveRuns(db: Db, kv: Kv, assignmentId: string, now = Date.now()) {
-	for (const mode of RUN_MODES) {
-		const id = await kv.get(activeKey(assignmentId, mode));
-		if (!id) continue;
-		const s = await load(kv, id);
-		if (s && s.engine.status === 'running') {
-			abort(s.engine, now);
-			await persistEnd(db, kv, s);
-		} else {
-			await kv.del(activeKey(assignmentId, mode));
+	for (const scenario of GAME_SCENARIOS) {
+		for (const mode of RUN_MODES) {
+			const id = await kv.get(activeKey(assignmentId, scenario, mode));
+			if (!id) continue;
+			const s = await load(kv, id);
+			if (s && s.engine.status === 'running') {
+				abort(s.engine, now);
+				await persistEnd(db, kv, s);
+			} else {
+				await kv.del(activeKey(assignmentId, scenario, mode));
+			}
 		}
 	}
 }

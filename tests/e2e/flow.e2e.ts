@@ -119,7 +119,7 @@ test('child races and finishes', async ({ page }) => {
 	await page.getByRole('button', { name: '7', exact: true }).click();
 	await page.goBack();
 	await expect(page.getByText('Möchtest du aufhören?')).toBeVisible();
-	await expect(page).toHaveURL(/\/ueben\/rennen\//);
+	await expect(page).toHaveURL(/\/ueben\/spiel\//);
 	await page.getByRole('button', { name: 'Weiterfahren' }).click();
 	await expect(page.getByLabel('Antwort')).toHaveText('7');
 	await page.getByRole('button', { name: 'Aufhören' }).click();

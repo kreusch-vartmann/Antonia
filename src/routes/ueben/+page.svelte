@@ -100,7 +100,7 @@
 								<a
 									class="mode {kind ?? 'record'}"
 									data-sveltekit-preload-data="off"
-									href="/ueben/rennen/{v.assignmentId}?mode={v.mode}"
+									href="/ueben/spiel/{v.assignmentId}?mode={v.mode}&spiel={v.scenario}"
 									aria-label={v.mode === 'record' && v.best
 										? `${r.setName} – ${label}, Bestzeit ${clockPrecise(v.best.durationMs)} vom ${date(v.best.at)}`
 										: `${r.setName} – ${label}, ${v.stars} Sterne`}

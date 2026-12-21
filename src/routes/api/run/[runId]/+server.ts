@@ -20,6 +20,12 @@ const action = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('show'), key: z.string().max(100), actionId }),
 	z.object({ type: z.literal('unknown'), key: z.string().max(100), actionId }),
 	z.object({ type: z.literal('proceed'), key: z.string().max(100), actionId }),
+	z.object({
+		type: z.literal('choose'),
+		fork: z.number().int().min(0).max(10),
+		branch: z.union([z.literal(0), z.literal(1)]),
+		actionId
+	}),
 	z.object({ type: z.literal('tick') }),
 	z.object({ type: z.literal('abort'), actionId })
 ]);
