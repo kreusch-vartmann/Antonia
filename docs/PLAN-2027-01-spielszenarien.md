@@ -20,6 +20,9 @@
 >   `ScenarioPicker.svelte` (A.15) wich ein Wort im Hilfetext ab (jetzt wie im Plan).
 > - **Schritt 3.1 (h):** Die Sternwertung über alle Spiele hinweg fehlte bei „Kind wählt das Spiel“
 >   (Hilfsfunktion `mergeStars`); sie ist jetzt nachgeholt.
+> - **Schritt 3.1 (e):** `updateAssignment` filtert die Bearbeitungsarten einer Labyrinth-Zuweisung
+>   auch dann, wenn keine neuen Arten übergeben werden (dann werden die gespeicherten gefiltert).
+>   Das Ergebnis ist dasselbe wie im Plan.
 > - **Schritt 3.6 (Testcode):** drei reine Typkorrekturen ohne Verhaltensänderung, sonst meldet
 >   `svelte-check` Fehler: `scenario: 'rocket' as const`; `let p: RunPayload & { feedback?: Feedback }`
 >   und `p.feedback!` (zwei Stellen).
