@@ -29,6 +29,11 @@
 >   Der E2E-Test in 9.1 erwartet nach jeder richtigen Antwort diese Meldung oder das Ziel und konnte
 >   so mit einem Set aus zwei Aufgaben nie bestehen. Die Rückmeldung wird deshalb zusätzlich im
 >   Abzweigungs-Panel angezeigt.
+> - **Schritt 9.1 (E2E-Test):** Der Test klickte an einer Abzweigung und prüfte sofort wieder, ob der
+>   Knopf sichtbar ist, ohne das Ergebnis der Wahl abzuwarten. Kam die Antwort des Servers noch
+>   nicht, klickte er ein zweites Mal und wartete dann vergeblich auf einen Knopf, der wegen einer
+>   Zwischenaufgabe nicht mehr erschien. Der Test wartet jetzt nach jedem Klick, bis die nächste
+>   Abzweigung bereit ist oder eine Aufgabe erscheint.
 > - **Schritt 3.6 (Testcode):** drei reine Typkorrekturen ohne Verhaltensänderung, sonst meldet
 >   `svelte-check` Fehler: `scenario: 'rocket' as const`; `let p: RunPayload & { feedback?: Feedback }`
 >   und `p.feedback!` (zwei Stellen).

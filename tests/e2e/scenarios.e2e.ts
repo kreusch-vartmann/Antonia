@@ -98,6 +98,13 @@ test('the child walks through the labyrinth and gets a certificate', async ({ pa
 		const up = page.getByRole('button', { name: 'Oberer Weg' });
 		if (await up.isVisible()) {
 			await up.click();
+			// The buttons are disabled while the choice travels to the server. Wait until the next
+			// fork is ready or a task stands in the way. (A count does not wait for an element,
+			// unlike isEnabled, which would wait for the button that has just disappeared.)
+			const ready = page.getByRole('button', { name: 'Oberer Weg' }).and(page.locator(':enabled'));
+			await expect
+				.poll(async () => (await up.count()) === 0 || (await ready.count()) > 0)
+				.toBeTruthy();
 			continue;
 		}
 		const expr = page.locator('.expr');
