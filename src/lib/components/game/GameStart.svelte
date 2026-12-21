@@ -1,21 +1,16 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import RaceCar from './RaceCar.svelte';
-	import Trophy from '../Trophy.svelte';
-	import Icon from '../Icon.svelte';
+	import RaceCar from '../race/RaceCar.svelte';
 	import IconButton from '../IconButton.svelte';
-	import {
-		CLOCK_OPPONENT,
-		MODE_LABEL,
-		clock,
-		clockPrecise,
-		trophyFor,
-		type RunMode
-	} from '#lib/domain/modes.ts';
+	import ScenarioIcon from './ScenarioIcon.svelte';
+	import AwardBadge from './AwardBadge.svelte';
+	import { SCENARIOS, awardFor, type GameScenario } from '#lib/domain/scenarios.ts';
+	import { MODE_LABEL, clock, clockPrecise, type RunMode } from '#lib/domain/modes.ts';
 	import { unlockMedia } from '#lib/client/media.ts';
 
 	interface Props {
 		setName: string;
+		scenario: GameScenario;
 		mode: RunMode;
 		car: { model: string; color: string };
 		best: { durationMs: number; at: string } | null;
@@ -31,6 +26,7 @@
 
 	let {
 		setName,
+		scenario,
 		mode,
 		car,
 		best,
@@ -43,7 +39,8 @@
 		onstart
 	}: Props = $props();
 
-	const kind = $derived(trophyFor(mode));
+	const kind = $derived(awardFor(scenario, mode));
+	const T = $derived(SCENARIOS[scenario].texts);
 	/** 3, 2, 1, 0 ("Los!"), null = no countdown running. */
 	let count = $state<number | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -89,18 +86,22 @@
 <main class="start">
 	<p class="set">{setName}</p>
 	<div class="car">
-		<RaceCar model={car.model} color={car.color} size={150} label="Dein Auto" />
+		{#if scenario === 'race'}
+			<RaceCar model={car.model} color={car.color} size={150} label="Dein Auto" />
+		{:else}
+			<ScenarioIcon {scenario} size={150} label />
+		{/if}
 	</div>
 	<p class="mode">
 		<span class="cup">
-			{#if kind}<Trophy {kind} />{:else}<Icon name="stopwatch" size={40} />{/if}
+			<AwardBadge {scenario} {kind} size={40} />
 		</span>
 		<strong>{MODE_LABEL[mode]}{mode === 'time' ? ` · ${clock(targetTime * 1000)}` : ''}</strong>
 	</p>
 	{#if mode === 'record' && best}
 		<p>Deine Bestzeit: <strong>{clockPrecise(best.durationMs)}</strong></p>
 	{:else if mode === 'time'}
-		<p>Der {CLOCK_OPPONENT} fährt in {clock(targetTime * 1000)} ins Ziel.</p>
+		<p>{T.timeStart(clock(targetTime * 1000))}</p>
 	{/if}
 
 	<div class="action" aria-live="polite">
@@ -122,7 +123,7 @@
 				Du warst bei Aufgabe {Math.min(resumable.done + 1, resumable.total)} von {resumable.total}.
 			</p>
 			<div class="row buttons">
-				<IconButton icon="play" label="Weiterfahren" primary large onclick={() => begin(false)} />
+				<IconButton icon="play" label={T.goOn} primary large onclick={() => begin(false)} />
 				<IconButton icon="restart" label="Neu starten" large onclick={() => begin(true)} />
 			</div>
 		{:else}

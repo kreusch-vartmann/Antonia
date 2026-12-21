@@ -1,6 +1,6 @@
 <script lang="ts">
-	import RaceStart from '#lib/components/race/RaceStart.svelte';
-	import RaceGame from '#lib/components/race/RaceGame.svelte';
+	import GameStart from '#lib/components/game/GameStart.svelte';
+	import GameRun from '#lib/components/game/GameRun.svelte';
 	import { startRun } from '#lib/client/runApi.ts';
 	import type { RunPayload } from '#lib/server/services/runs.ts';
 	import type { PageProps } from './$types';
@@ -44,7 +44,7 @@
 
 {#if payload}
 	{#key payload.runId}
-		<RaceGame
+		<GameRun
 			initial={payload}
 			setName={data.setName}
 			car={data.me.car}
@@ -53,8 +53,9 @@
 		/>
 	{/key}
 {:else}
-	<RaceStart
+	<GameStart
 		setName={data.setName}
+		scenario={data.scenario}
 		mode={data.mode}
 		car={data.me.car}
 		best={data.best}

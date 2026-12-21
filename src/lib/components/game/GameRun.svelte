@@ -3,24 +3,23 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { Tween } from 'svelte/motion';
 	import { cubicOut } from 'svelte/easing';
-	import RaceTrack, { type TrackCar } from './RaceTrack.svelte';
-	import RaceCar from './RaceCar.svelte';
-	import HintVisual from './HintVisual.svelte';
+	import RaceTrack, { type TrackCar } from '../race/RaceTrack.svelte';
+	import RaceCar from '../race/RaceCar.svelte';
+	import HintVisual from '../race/HintVisual.svelte';
 	import Icon from '../Icon.svelte';
 	import IconButton from '../IconButton.svelte';
 	import Trophy from '../Trophy.svelte';
 	import Confetti from '../Confetti.svelte';
 	import Stopwatch from '../Stopwatch.svelte';
-	import {
-		CLOCK_OPPONENT,
-		FAILED_TEXT,
-		MODE_LABEL,
-		TIME_LOST_TEXT,
-		TROPHY_WON,
-		clock,
-		clockPrecise,
-		trophyFor
-	} from '#lib/domain/modes.ts';
+	import RocketStage from '../rocket/RocketStage.svelte';
+	import AlienPhoto from '../rocket/AlienPhoto.svelte';
+	import MazeStage from '../maze/MazeStage.svelte';
+	import MazeCertificate from '../maze/MazeCertificate.svelte';
+	import ScenarioIcon from './ScenarioIcon.svelte';
+	import { MODE_LABEL, TROPHY_WON, clock, clockPrecise, trophyFor } from '#lib/domain/modes.ts';
+	import { SCENARIOS, awardFor, type GameScenario } from '#lib/domain/scenarios.ts';
+	import { MAZE_WORLDS, buildMaze, walk, type Branch } from '#lib/domain/maze.ts';
+	import { alienById } from '#lib/domain/aliens.ts';
 	import { speak, speechBroken, speechSilent, stopSpeaking } from '#lib/client/speech.ts';
 	import { sounds } from '#lib/client/sound.ts';
 	import { unlockMedia } from '#lib/client/media.ts';
@@ -85,8 +84,15 @@
 	} satisfies Record<Place, keyof typeof PLACE_COLOR_HEX>);
 	const calm = $derived(settings.calm);
 	const mode = $derived(view.mode);
+	const scenario = $derived<GameScenario>(payload.scenario ?? 'race');
+	const T = $derived(SCENARIOS[scenario].texts);
+	/** Prize of a finished run in this game (photo, certificate or trophy). */
+	const awardKind = $derived(view.status === 'finished' ? awardFor(scenario, mode) : null);
+	const award = $derived(payload.award);
 	const lostToClock = $derived(mode === 'time' && view.status === 'timeUp');
-	const trophyKind = $derived(view.status === 'finished' ? trophyFor(mode) : null);
+	const trophyKind = $derived(
+		scenario === 'race' && view.status === 'finished' ? trophyFor(mode) : null
+	);
 	const best = $derived(payload.best);
 	const newRecord = $derived(
 		mode === 'record' &&
@@ -188,6 +194,56 @@
 		return list;
 	});
 
+	// ---- labyrinth ----
+	const mazeLayout = $derived(
+		payload.maze ? buildMaze(payload.maze.seed, payload.maze.world, view.uniqueTasks) : null
+	);
+	/** Obstacles in front of the exit for tasks that come again after a mistake. */
+	const repeats = $derived(Math.max(0, view.total - view.uniqueTasks - view.bonus));
+	const mazeWay = $derived(
+		mazeLayout && payload.maze ? walk(mazeLayout, payload.maze.choices, repeats) : null
+	);
+	/** The avatar stands at a fork: the child chooses the way before the next task. */
+	const atFork = $derived(
+		view.status === 'running' &&
+			mazeWay !== null &&
+			mazeWay.openFork !== null &&
+			view.done >= mazeWay.stops.length
+	);
+	/** The avatar walks to the next obstacle; the task appears when it has arrived. */
+	let walking = $state(false);
+	let walkTimer: ReturnType<typeof setTimeout> | undefined;
+	let lastSpot = '';
+	$effect(() => {
+		if (scenario !== 'maze') return;
+		const spot = `${view.done}|${payload.maze?.choices.length ?? 0}`;
+		untrack(() => {
+			if (lastSpot && spot !== lastSpot && !calm && view.status === 'running') {
+				walking = true;
+				clearTimeout(walkTimer);
+				walkTimer = setTimeout(() => (walking = false), 2000);
+			}
+			lastSpot = spot;
+		});
+	});
+	const hideTask = $derived(scenario === 'maze' && (walking || atFork));
+	$effect(() => {
+		// the time for the answer starts when the task is visible
+		if (scenario === 'maze' && !hideTask) untrack(() => (taskStart = performance.now()));
+	});
+	$effect(() => {
+		if (atFork && settings.readAloud === 'auto') untrack(() => speak('Welchen Weg nimmst du?'));
+	});
+	function arrived() {
+		walking = false;
+		clearTimeout(walkTimer);
+	}
+	async function choose(branch: Branch) {
+		if (busy || !mazeWay || mazeWay.openFork === null) return;
+		unlockMedia();
+		await send({ type: 'choose', fork: mazeWay.openFork, branch });
+	}
+
 	$effect(() => {
 		const f = cur?.flash;
 		if (f?.phase === 'flash') untrack(() => (flashEnd = receivedAt + f.remainingMs));
@@ -213,6 +269,7 @@
 		if (view.status === 'running') {
 			if (
 				cur &&
+				!hideTask &&
 				taskRemaining !== null &&
 				taskRemaining <= 0 &&
 				sentTimeoutFor !== cur.key &&
@@ -271,6 +328,7 @@
 			window.removeEventListener('keydown', onKey);
 			stopMedia();
 			stopSpeaking();
+			clearTimeout(walkTimer);
 		}
 	});
 
@@ -306,7 +364,7 @@
 				text = `Die Lösung ist ${c.solution}. Gib sie ein.`;
 				spoken = 'Schau dir die Lösung an und gib sie ein.';
 			} else if (c?.hint) {
-				text = `Boxenstopp! Hier ist ein Tipp.`;
+				text = T.hint;
 				spoken = c.hint.text ? `${text} ${c.hint.text}` : text;
 			}
 			message = { kind: 'warn', text };
@@ -345,7 +403,7 @@
 			} else if (r.kind === 'offline') {
 				problem = { kind: 'offline', text: 'Keine Verbindung zum Internet. Bitte nochmal tippen.' };
 			} else if (r.kind === 'expired') {
-				problem = { kind: 'expired', text: 'Dieses Rennen ist abgelaufen.' };
+				problem = { kind: 'expired', text: 'Diese Übung ist abgelaufen.' };
 			} else {
 				problem = { kind: 'server', text: r.message ?? 'Hoppla, da ist etwas schiefgelaufen.' };
 			}
@@ -387,7 +445,7 @@
 	}
 
 	async function submit(value = input) {
-		if (!cur || busy || value === '' || veiled) return;
+		if (!cur || busy || value === '' || veiled || hideTask) return;
 		unlockMedia();
 		const ms = Math.round(performance.now() - (cur.flash ? flashEnd : taskStart));
 		const wasKeypad = value === input;
@@ -398,7 +456,7 @@
 	}
 
 	function press(d: string) {
-		if (busy || !cur || veiled) return;
+		if (busy || !cur || veiled || hideTask) return;
 		unlockMedia();
 		if (settings.sound) sounds.tap();
 		if (input.length < 6) input = (input === '0' ? '' : input) + d;
@@ -446,8 +504,8 @@
 	function endText() {
 		const r = payload.view.result;
 		if (!r) return '';
-		if (payload.view.status === 'failed') return `Motorschaden! ${FAILED_TEXT}`;
-		if (lostToClock) return TIME_LOST_TEXT;
+		if (payload.view.status === 'failed') return `${T.failedTitle} ${T.failedText}`;
+		if (lostToClock) return T.timeLost;
 		if (payload.view.status === 'timeUp')
 			return `Die Zeit ist um! Du hast ${r.done} Aufgaben geschafft.`;
 		if (mode === 'record' && best) {
@@ -455,8 +513,8 @@
 				? `Neue Bestzeit! ${clockPrecise(r.durationMs)}. Vorher waren es ${clockPrecise(best.durationMs)}.`
 				: `Geschafft! Deine Zeit war ${clockPrecise(r.durationMs)}. Deine Bestzeit ist ${clockPrecise(best.durationMs)}. Beim nächsten Mal klappt es bestimmt.`;
 		}
-		const prize = trophyKind ? ` Du hast einen ${TROPHY_WON[trophyKind]} gewonnen!` : '';
-		return `Geschafft! Du bist im Ziel.${prize} ${r.firstTry} von ${r.tasks} Aufgaben waren sofort richtig.`;
+		const prize = awardKind ? ` ${T.won(awardKind)}` : '';
+		return `${T.finished}${prize} ${r.firstTry} von ${r.tasks} Aufgaben waren sofort richtig.`;
 	}
 
 	const keypad = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -483,31 +541,68 @@
 
 	<div class="layout">
 		<div class="track-wrap">
-			<RaceTrack {cars} {calm} heightVh={trackHeight} />
-			{#if trophyKind}
-				<div class="trophy-pop" aria-hidden="true">
-					<div class="trophy-glow"><Trophy kind={trophyKind} /></div>
-				</div>
+			{#if scenario === 'rocket'}
+				<RocketStage
+					fraction={progress.current}
+					ghost={mode === 'record' && payload.ghost ? ghostAt(runElapsed) : null}
+					cloud={mode === 'time' ? clockFraction : null}
+					status={view.status}
+					alien={award?.meta.species
+						? { species: award.meta.species, pose: award.meta.pose ?? 'wave' }
+						: null}
+					{calm}
+					heightVh={trackHeight}
+				/>
+			{:else if scenario === 'maze' && mazeLayout && payload.maze}
+				<MazeStage
+					layout={mazeLayout}
+					choices={payload.maze.choices}
+					done={view.done}
+					{repeats}
+					status={view.status}
+					{calm}
+					heightVh={trackHeight}
+					onarrive={arrived}
+				/>
+			{:else}
+				<RaceTrack {cars} {calm} heightVh={trackHeight} />
+				{#if trophyKind}
+					<div class="trophy-pop" aria-hidden="true">
+						<div class="trophy-glow"><Trophy kind={trophyKind} /></div>
+					</div>
+				{/if}
 			{/if}
 			{#if timeLead}
 				<p class="lead" class:me={timeLead === 'me'}>
-					{timeLead === 'me' ? 'Du liegst vorn!' : `Der ${CLOCK_OPPONENT} liegt vorn – gib Gas!`}
+					{timeLead === 'me' ? T.leadMe : T.leadOpponent}
 				</p>
 			{/if}
 			<div class="legend">
-				<span class="me"><RaceCar model={car.model} color={car.color} size={34} /> {name}</span>
-				{#if mode === 'record' && payload.ghost && best}
-					<span
-						><RaceCar model={car.model} color={car.color} size={34} ghost /> deine Bestzeit ({clockPrecise(
-							best.durationMs
-						)})</span
-					>
-				{/if}
-				{#if mode === 'time'}
-					<span
-						><RaceCar model="monster" color="monster" size={34} />
-						{CLOCK_OPPONENT} (Ziel: {clock(settings.targetTime * 1000)})</span
-					>
+				{#if scenario === 'race'}
+					<span class="me"><RaceCar model={car.model} color={car.color} size={34} /> {name}</span>
+					{#if mode === 'record' && payload.ghost && best}
+						<span
+							><RaceCar model={car.model} color={car.color} size={34} ghost /> deine Bestzeit ({clockPrecise(
+								best.durationMs
+							)})</span
+						>
+					{/if}
+					{#if mode === 'time'}
+						<span
+							><RaceCar model="monster" color="monster" size={34} />
+							{T.opponent} (Ziel: {clock(settings.targetTime * 1000)})</span
+						>
+					{/if}
+				{:else if scenario === 'rocket'}
+					<span class="me"><ScenarioIcon scenario="rocket" size={30} /> {name}</span>
+					{#if mode === 'record' && payload.ghost && best}
+						<span>Geisterrakete: deine Bestzeit ({clockPrecise(best.durationMs)})</span>
+					{/if}
+					{#if mode === 'time'}
+						<span>{T.opponent} (in {clock(settings.targetTime * 1000)} da)</span>
+					{/if}
+				{:else if mazeLayout}
+					<span class="me">{name} · {MAZE_WORLDS[mazeLayout.world].label}</span>
 				{/if}
 			</div>
 		</div>
@@ -516,11 +611,11 @@
 			{#if confirmExit}
 				<div class="center stack">
 					<p class="big-text">Möchtest du aufhören?</p>
-					{#if mode === 'time'}<p>Der {CLOCK_OPPONENT} fährt weiter.</p>{/if}
+					{#if mode === 'time'}<p>{T.opponentGoesOn}</p>{/if}
 					<div class="row center-row">
 						<IconButton
 							icon="play"
-							label="Weiterfahren"
+							label={T.goOn}
 							primary
 							large
 							onclick={() => (confirmExit = false)}
@@ -534,8 +629,8 @@
 					{#if view.status === 'aborted'}
 						<p class="big-text">Pause gemacht.</p>
 					{:else if view.status === 'failed'}
-						<p class="big-text">Motorschaden!</p>
-						<p>{FAILED_TEXT}</p>
+						<p class="big-text">{T.failedTitle}</p>
+						<p>{T.failedText}</p>
 						{#if view.failedTask?.flash}
 							{#if view.failedTask.given}
 								<p class="failed-given">
@@ -571,8 +666,19 @@
 							{/if}
 						{/if}
 					{:else if lostToClock}
-						<p class="lost-text">{TIME_LOST_TEXT}</p>
+						<p class="lost-text">{T.timeLost}</p>
 					{:else if mode === 'record' && view.status === 'finished' && view.result}
+						{#if scenario === 'rocket' && awardKind && award?.meta.species}
+							<div class="won" class:delayed={!calm}>
+								<AlienPhoto
+									species={award.meta.species}
+									pose={award.meta.pose ?? 'wave'}
+									kind={awardKind}
+									size={180}
+									label
+								/>
+							</div>
+						{/if}
 						{#if newRecord && best}
 							{#if !calm}<Confetti />{/if}
 							<Stopwatch ms={view.result.durationMs} />
@@ -595,6 +701,29 @@
 							<div class="won">
 								<Trophy kind={trophyKind} size={64} />
 							</div>
+						{:else if scenario === 'rocket' && awardKind && award?.meta.species}
+							<div class="won" class:delayed={!calm}>
+								<AlienPhoto
+									species={award.meta.species}
+									pose={award.meta.pose ?? 'wave'}
+									kind={awardKind}
+									size={220}
+									animate={!calm}
+									label
+								/>
+							</div>
+						{:else if scenario === 'maze' && awardKind && award?.meta.seed !== undefined}
+							<div class="won">
+								<MazeCertificate
+									seed={award.meta.seed}
+									world={award.meta.world ?? 0}
+									n={award.meta.n ?? view.uniqueTasks}
+									choices={award.meta.choices ?? []}
+									kind={awardKind}
+									size={220}
+									label
+								/>
+							</div>
 						{:else}
 							<div class="flag"><Icon name="flag" size={72} /></div>
 						{/if}
@@ -609,6 +738,17 @@
 							<p class="won-text">
 								Du hast einen <strong>{TROPHY_WON[trophyKind]}</strong> gewonnen!
 							</p>
+						{:else if awardKind}
+							<p class="won-text">{T.won(awardKind)}</p>
+							{#if scenario === 'rocket' && award?.meta.species}
+								<p>
+									{#if award.meta.isNew}
+										Neu entdeckt: <strong>{alienById(award.meta.species).name}</strong>!
+									{:else}
+										Du hast <strong>{alienById(award.meta.species).name}</strong> wiedergesehen.
+									{/if}
+								</p>
+							{/if}
 						{/if}
 						{#if mode === 'time' && view.result}
 							<p>
@@ -626,7 +766,7 @@
 								Du hast <strong>{view.result.done}</strong> Aufgaben gerechnet. {view.result
 									.firstTry} davon waren sofort richtig.
 							</p>
-							{#if mode === 'flawless' && view.status === 'finished' && !best}
+							{#if mode === 'flawless' && view.status === 'finished' && !best && SCENARIOS[scenario].modes.includes('record')}
 								<p>
 									Deine Zeit: <strong>{clockPrecise(view.result.durationMs)}</strong>. Das ist jetzt
 									deine Bestzeit – du kannst sie in „Bestzeit jagen“ schlagen!
@@ -652,7 +792,7 @@
 						{:else}
 							<IconButton
 								icon="replay"
-								label="Nochmal fahren"
+								label={T.again}
 								primary
 								large
 								disabled={busy}
@@ -663,11 +803,34 @@
 						<IconButton icon="trophy" label="Zur Vitrine" href="/ueben/vitrine" large />
 					</div>
 				</div>
+			{:else if atFork}
+				<div class="center stack" aria-live="polite">
+					<p class="big-text">Welchen Weg nimmst du?</p>
+					<p>Schau auf die Hindernisse: Auf einem Weg ist eines weniger.</p>
+					<div class="row center-row">
+						<IconButton
+							icon="up"
+							label="Oberer Weg"
+							primary
+							large
+							disabled={busy}
+							onclick={() => choose(0)}
+						/>
+						<IconButton
+							icon="down"
+							label="Unterer Weg"
+							primary
+							large
+							disabled={busy}
+							onclick={() => choose(1)}
+						/>
+					</div>
+				</div>
 			{:else if cur}
 				<div class="upper" style:min-height="{upperMin}px">
 					<div class="upper-inner" bind:clientHeight={upperHeight}>
 						{#if cur.flash && flashPhase !== 'answer'}
-							<div class="task stage">
+							<div class="task stage" class:veiled={hideTask}>
 								{#if flashPhase === 'ready'}
 									<p class="question">Schau genau hin!</p>
 									<IconButton
@@ -695,7 +858,7 @@
 								{/if}
 							</div>
 						{:else}
-							<div class="task">
+							<div class="task" class:veiled={hideTask}>
 								{#if cur.presentation.question}
 									<p class="question">{cur.presentation.question}</p>
 								{/if}
@@ -786,7 +949,7 @@
 							<button
 								class="choice"
 								class:highlight={cur.solution === String(c)}
-								disabled={busy || disabled}
+								disabled={busy || disabled || hideTask}
 								onclick={() => submit(String(c))}>{c}</button
 							>
 						{/each}
@@ -809,7 +972,7 @@
 						aria-label="Zahlenfeld"
 					>
 						{#each keypad as d (d)}
-							<button class="key" onclick={() => press(d)} disabled={busy}>{d}</button>
+							<button class="key" onclick={() => press(d)} disabled={busy || hideTask}>{d}</button>
 						{/each}
 						<button
 							class="key del"
@@ -817,11 +980,11 @@
 							disabled={busy || input === ''}
 							aria-label="Löschen">⌫</button
 						>
-						<button class="key" onclick={() => press('0')} disabled={busy}>0</button>
+						<button class="key" onclick={() => press('0')} disabled={busy || hideTask}>0</button>
 						<button
 							class="key ok"
 							onclick={() => submit()}
-							disabled={busy || input === ''}
+							disabled={busy || input === '' || hideTask}
 							aria-label="Fertig">✓</button
 						>
 						{#if cur.flash}
@@ -1004,6 +1167,20 @@
 	.won {
 		display: flex;
 		justify-content: center;
+	}
+	.won.delayed {
+		animation: appear 0.4s ease-out 3.2s both;
+	}
+	@keyframes appear {
+		from {
+			opacity: 0;
+			transform: scale(0.8);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.won.delayed {
+			animation: none;
+		}
 	}
 	.lost-text {
 		margin: 0;
