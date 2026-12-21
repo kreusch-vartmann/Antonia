@@ -28,6 +28,15 @@ const countsForChild = sql`${schema.run.startedAt} > coalesce(${assignment.progr
 /** Key for maps per assignment (or set) and game. */
 export const gameKey = (id: string, scenario: string) => `${id}|${scenario}`;
 
+/** Best stars per mode over several games (for "Kind wählt das Spiel" in the teacher view). */
+function mergeStars(list: (Partial<Record<RunMode, number>> | undefined)[]) {
+	const out: Partial<Record<RunMode, number>> = {};
+	for (const m of list)
+		for (const [mode, n] of Object.entries(m ?? {}) as [RunMode, number][])
+			out[mode] = Math.max(out[mode] ?? 0, n);
+	return out;
+}
+
 /** Best stars per assignment, game and mode (only runs that count for the child). */
 async function starsByMode(db: Db, assignmentIds: string[]) {
 	const map = new Map<string, Partial<Record<RunMode, number>>>();
@@ -618,7 +627,10 @@ export async function racesForStudent(
 			scenario: r.scenario,
 			modes: cleanModes(r.modes),
 			targetTime: resolveSettings({ assignment: r.settings }).values.targetTime,
-			starsByMode: stars.get(gameKey(r.id, r.scenario)) ?? {},
+			starsByMode:
+				r.scenario === 'choice'
+					? mergeStars(GAME_SCENARIOS.map((g) => stars.get(gameKey(r.id, g))))
+					: (stars.get(gameKey(r.id, r.scenario)) ?? {}),
 			runs: r.runs,
 			progressResetAt: r.progressResetAt,
 			editable: r.setOwner === teacherId,

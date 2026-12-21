@@ -18,7 +18,7 @@
 		race: SCENARIOS.race.description,
 		rocket: SCENARIOS.rocket.description,
 		maze: `${SCENARIOS.maze.description} Nur „Normal“ und „Fehlerfrei“.`,
-		choice: 'Das Kind wählt sich auf seiner Karte selbst aus, welches Spiel es spielt.'
+		choice: 'Das Kind sucht sich auf seiner Karte selbst aus, welches Spiel es spielt.'
 	};
 </script>
 

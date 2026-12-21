@@ -14,6 +14,12 @@
 > - **Schritt 2.3:** `setId` und `meta` in `trophies.ts` wurden erst mit dem Abschluss von Phase 3
 >   ergänzt. In `src/routes/ueben/vitrine/[id]/+page.svelte` behält die Bezeichnung eines Preises
 >   die Form mit `TROPHY_LABEL` (gleiche Texte wie `awardLabel`).
+> - **Anhang A:** Die Testdateien `scenarios.test.ts`, `aliens.test.ts` und `maze.test.ts`
+>   (A.2, A.4, A.6) fehlten zunächst, und `engine.maze.test.ts` (A.7) enthielt einen anderen Test.
+>   Alle vier sind jetzt wörtlich nach dem Plan ergänzt (22 Tests grün). In
+>   `ScenarioPicker.svelte` (A.15) wich ein Wort im Hilfetext ab (jetzt wie im Plan).
+> - **Schritt 3.1 (h):** Die Sternwertung über alle Spiele hinweg fehlte bei „Kind wählt das Spiel“
+>   (Hilfsfunktion `mergeStars`); sie ist jetzt nachgeholt.
 > - **Schritt 3.6 (Testcode):** drei reine Typkorrekturen ohne Verhaltensänderung, sonst meldet
 >   `svelte-check` Fehler: `scenario: 'rocket' as const`; `let p: RunPayload & { feedback?: Feedback }`
 >   und `p.feedback!` (zwei Stellen).
