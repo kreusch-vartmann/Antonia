@@ -36,7 +36,7 @@
 					autocapitalize="none"
 					spellcheck="false"
 					required
-					value={form?.username ?? data.prefill}
+					value={form?.username || data.prefill || undefined}
 				/>
 			</label>
 			<PasswordField
