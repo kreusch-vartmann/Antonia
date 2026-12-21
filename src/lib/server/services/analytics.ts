@@ -201,6 +201,7 @@ export async function studentReport(db: Db, teacherId: string, studentId: string
 			setName: taskSet.name,
 			status: run.status,
 			mode: run.mode,
+			scenario: run.scenario,
 			startedAt: run.startedAt,
 			durationMs: run.durationMs,
 			stars: run.stars,

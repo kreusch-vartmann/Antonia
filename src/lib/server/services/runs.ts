@@ -13,10 +13,12 @@ import {
 import { RUN_MODES, isFlawlessMode, type RunMode } from '#lib/domain/modes.ts';
 import {
 	abort,
+	addBonus,
 	answer,
 	createRun,
 	pickTaskSettings,
 	proceed,
+	restartTaskClock,
 	result,
 	show,
 	tick,
@@ -29,20 +31,20 @@ import {
 	type RunView
 } from '#lib/domain/run/engine.ts';
 import {
+	GAME_SCENARIOS,
+	SCENARIOS,
+	awardFor,
+	gameOf,
 	type AwardKind,
 	type AwardMeta,
-	awardFor,
-	GAME_SCENARIOS,
-	gameOf,
-	type GameScenario,
-	isGameScenario
+	type GameScenario
 } from '#lib/domain/scenarios.ts';
-import type { Branch } from '#lib/domain/maze.ts';
+import { buildMaze, forkBonus, walk, type Branch } from '#lib/domain/maze.ts';
 import { randomSeed } from '#lib/domain/random.ts';
-import { activeAssignmentsForChild, bestTimes, type BestTime } from './sets';
+import { activeAssignmentsForChild, bestTimes, gameKey, type BestTime } from './sets';
 import { ValidationError } from './accounts';
-import { nextSighting } from './aliens.ts';
-import { mazeFor } from './maze.ts';
+import { mazeFor } from './maze';
+import { nextSighting } from './aliens';
 
 const { assignment, taskSet, student, run, answerEvent, trophy } = schema;
 
@@ -95,6 +97,11 @@ export type ClientSettings = Pick<
 
 export interface RunPayload {
 	runId: string;
+	scenario: GameScenario;
+	/** Labyrinth: the labyrinth and the ways chosen so far (null in other games). */
+	maze: { seed: number; world: number; choices: Branch[] } | null;
+	/** Prize of the finished run (null: none or not finished yet). */
+	award: { kind: AwardKind; meta: AwardMeta } | null;
 	view: RunView;
 	settings: ClientSettings;
 	/** Progress of the best run, for the ghost car (race against the best time only). */
@@ -104,7 +111,6 @@ export interface RunPayload {
 }
 
 const runKey = (id: string) => `run:${id}`;
-/** Rennen behalten den alten Schlüssel, damit laufende Rennen nach dem Update weiterlaufen. */
 const activeKey = (assignmentId: string, scenario: GameScenario, mode: RunMode) =>
 	scenario === 'race'
 		? `activerun:${assignmentId}:${mode}`
@@ -150,8 +156,24 @@ async function save(kv: Kv, s: StoredRun) {
 }
 
 async function reference(db: Db, s: StoredRun) {
-	const [best] = (await bestTimes(db, s.studentId, [s.setId], s.runId)).values();
-	return best ?? null;
+	const best = await bestTimes(db, s.studentId, [s.setId], s.runId);
+	return best.get(gameKey(s.setId, gameOf(s.scenario))) ?? null;
+}
+
+async function awardOf(db: Db, runId: string): Promise<RunPayload['award']> {
+	const [t] = await db
+		.select({ kind: trophy.kind, meta: trophy.meta })
+		.from(trophy)
+		.where(eq(trophy.runId, runId));
+	return t ? { kind: t.kind, meta: t.meta } : null;
+}
+
+/** Labyrinth: the fork the avatar stands at; the child has to choose the way first. */
+function mazeWaiting(s: StoredRun): number | null {
+	if (!s.maze || s.engine.status !== 'running') return null;
+	const layout = buildMaze(s.maze.seed, s.maze.world, s.engine.uniqueTasks);
+	const way = walk(layout, s.maze.choices, 0);
+	return way.openFork !== null && s.engine.done >= way.stops.length ? way.openFork : null;
 }
 
 async function payload(db: Db, s: StoredRun, now: number): Promise<RunPayload> {
@@ -167,6 +189,9 @@ async function payload(db: Db, s: StoredRun, now: number): Promise<RunPayload> {
 	}
 	return {
 		runId: s.runId,
+		scenario: gameOf(s.scenario),
+		maze: s.maze ?? null,
+		award: s.engine.status === 'finished' ? await awardOf(db, s.runId) : null,
 		view: view(s.engine, now),
 		settings: clientSettings(s.engine.settings),
 		ghost,
@@ -190,8 +215,6 @@ export async function startOrResumeRun(
 	const active = await activeAssignmentsForChild(db, studentId);
 	const available = active.find((a) => a.id === assignmentId);
 	if (!available) throw new RunError('not_available', 'Diese Aufgabe ist nicht verfügbar.');
-
-	// Determine the game scenario
 	let scenario: GameScenario;
 	if (available.scenario === 'choice') {
 		if (!opts.scenario) throw new RunError('not_available', 'Bitte wähle zuerst ein Spiel aus.');
@@ -201,13 +224,14 @@ export async function startOrResumeRun(
 			throw new RunError('not_available', 'Diese Aufgabe ist nicht verfügbar.');
 		scenario = available.scenario;
 	}
-
-	// Check mode availability for the selected game
 	const game = available.games[scenario];
 	if (!game || !game.modes.includes(mode))
-		throw new RunError('mode_locked', 'Diese Bearbeitungsart ist für dich gerade nicht freigegeben.');
+		throw new RunError(
+			'mode_locked',
+			'Diese Bearbeitungsart ist für dich gerade nicht freigegeben.'
+		);
 	if (mode === 'record' && !game.best)
-		throw new RunError('mode_locked', 'Fahre zuerst einmal „Fehlerfrei“, dann kannst du deine Bestzeit jagen.');
+		throw new RunError('mode_locked', SCENARIOS[scenario].texts.recordLocked);
 
 	const existingId = await kv.get(activeKey(assignmentId, scenario, mode));
 	if (existingId) {
@@ -258,7 +282,7 @@ export async function startOrResumeRun(
 		)
 	}));
 
-	const engine = createRun({ tasks, settings: runLevel, seed: randomSeed(), now, mode, scenario });
+	const engine = createRun({ tasks, settings: runLevel, seed: randomSeed(), now, mode });
 	const [r] = await db
 		.insert(run)
 		.values({
@@ -273,6 +297,10 @@ export async function startOrResumeRun(
 			settings: engine.settings as unknown as Record<string, unknown>
 		})
 		.returning({ id: run.id });
+	const maze =
+		scenario === 'maze'
+			? { ...(await mazeFor(db, studentId, row.set.id)), choices: [] as Branch[] }
+			: undefined;
 	const stored: StoredRun = {
 		runId: r.id,
 		studentId,
@@ -280,6 +308,7 @@ export async function startOrResumeRun(
 		setId: row.set.id,
 		engine,
 		scenario,
+		maze,
 		lastActionAt: now
 	};
 	await save(kv, stored);
@@ -339,31 +368,10 @@ async function persistEvents(db: Db, runId: string, events: AnswerEventDraft[]) 
 }
 
 async function awardTrophy(db: Db, s: StoredRun, durationMs: number | null) {
-	const scenario = isGameScenario(s.engine.scenario) ? s.engine.scenario : 'race';
 	const mode = s.engine.mode ?? 'normal';
+	const scenario = gameOf(s.scenario);
 	const kind = awardFor(scenario, mode);
 	if (!kind) return;
-
-	// Determine if this is a record (best time) and whether we should award it
-	if (kind === 'record') {
-		// Record is only awarded if the child has a flawless best time
-		const [bestFlawless] = await db
-			.select({ durationMs: run.durationMs })
-			.from(run)
-			.where(
-				and(
-					eq(run.studentId, s.studentId),
-					eq(run.setId, s.setId),
-					eq(run.mode, 'flawless'),
-					eq(run.status, 'finished'),
-					sql`${run.durationMs} IS NOT NULL`
-				)
-			)
-			.orderBy(asc(run.durationMs))
-			.limit(1);
-		if (!bestFlawless) return;
-	}
-
 	const [wrong] = await db
 		.select({ n: sql<number>`count(*)::int` })
 		.from(answerEvent)
@@ -374,28 +382,30 @@ async function awardTrophy(db: Db, s: StoredRun, durationMs: number | null) {
 				eq(answerEvent.correct, false)
 			)
 		);
-
-	const meta: AwardMeta = {};
-	if (scenario === 'rocket') {
-		const sighting = await nextSighting(db, s.studentId, s.setId, s.engine.seed);
-		Object.assign(meta, sighting);
-	} else if (scenario === 'maze') {
-		const maze = await mazeFor(db, s.studentId, s.setId);
-		meta.seed = maze.seed;
-		meta.world = maze.world;
-	}
-
+	const [set] = await db
+		.select({ name: taskSet.name })
+		.from(taskSet)
+		.where(eq(taskSet.id, s.setId));
+	let meta: AwardMeta = {};
+	if (scenario === 'rocket') meta = await nextSighting(db, s.studentId, s.setId, s.engine.seed);
+	if (scenario === 'maze' && s.maze)
+		meta = {
+			seed: s.maze.seed,
+			world: s.maze.world,
+			n: s.engine.uniqueTasks,
+			choices: [...s.maze.choices]
+		};
 	await db
 		.insert(trophy)
 		.values({
 			studentId: s.studentId,
 			runId: s.runId,
-			kind: kind as AwardKind,
+			kind,
 			mode,
 			scenario,
 			setId: s.setId,
 			meta,
-			setName: '',
+			setName: set?.name ?? '',
 			durationMs,
 			mistakes: wrong?.n ?? 0,
 			targetMs: mode === 'time' ? s.engine.settings.targetTime * 1000 : null,
@@ -430,7 +440,7 @@ export type RunAction =
 	| { type: 'show'; key: string; actionId?: string }
 	| { type: 'unknown'; key: string; actionId?: string }
 	| { type: 'proceed'; key: string; actionId?: string }
-	| { type: 'choose'; fork: number; branch: 0 | 1; actionId?: string }
+	| { type: 'choose'; fork: number; branch: Branch; actionId?: string }
 	| { type: 'tick' }
 	| { type: 'abort'; actionId?: string };
 
@@ -451,7 +461,18 @@ export async function act(
 		const wasRunning = s.engine.status === 'running';
 		let feedback: Feedback = { outcome: 'ignored' };
 		let events: AnswerEventDraft[] = [];
-		if (action.type === 'answer') {
+		const waiting = mazeWaiting(s);
+		if (action.type === 'choose') {
+			if (waiting !== null && waiting === action.fork && s.maze) {
+				const layout = buildMaze(s.maze.seed, s.maze.world, s.engine.uniqueTasks);
+				s.maze.choices.push(action.branch);
+				addBonus(s.engine, forkBonus(layout, waiting, action.branch), now);
+				restartTaskClock(s.engine, now);
+				feedback = { outcome: 'chosen' };
+			}
+		} else if (waiting !== null && action.type !== 'tick' && action.type !== 'abort') {
+			// labyrinth: no task before the child has chosen the way
+		} else if (action.type === 'answer') {
 			({ feedback, events } = answer(s.engine, action, now));
 		} else if (action.type === 'timeout') {
 			({ feedback, events } = timeout(s.engine, action, now));

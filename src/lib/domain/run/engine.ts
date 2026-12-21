@@ -17,7 +17,6 @@ import type {
 import { isFlawlessMode, type RunMode } from '../modes';
 import { rng, shuffle } from '../random';
 import { DEFAULT_SETTINGS, TASK_LEVEL_KEYS, type Settings } from '../settings';
-import { type GameScenario } from '../scenarios';
 
 export type TaskSettings = Pick<
 	Settings,
@@ -70,8 +69,6 @@ export interface RunState {
 	finishedAt?: number;
 	status: RunStatus;
 	settings: Settings;
-	/** The game scenario (race, rocket, or maze). */
-	scenario: GameScenario;
 	/** Tasks by slot key. */
 	tasks: Record<string, RunTaskDef>;
 	/** Number of tasks to solve in this run (every appearance counts, repeats for mistakes do not). */
@@ -235,11 +232,9 @@ export function createRun(opts: {
 	seed: number;
 	now: number;
 	mode?: RunMode;
-	scenario?: GameScenario;
 }): RunState {
 	if (opts.tasks.length === 0) throw new Error('run needs at least one task');
 	const mode = opts.mode ?? 'normal';
-	const scenario = opts.scenario ?? 'race';
 	const settings = applyMode(opts.settings, mode);
 	const state: RunState = {
 		v: 1,
@@ -249,7 +244,6 @@ export function createRun(opts: {
 		startedAt: opts.now,
 		status: 'running',
 		settings,
-		scenario,
 		tasks: {},
 		uniqueTasks: 0,
 		queue: [],

@@ -70,6 +70,19 @@ import { generateMultiplicationRow } from '#lib/domain/generators.ts';
 import { generateTotpSecret, totpAt } from '#lib/server/auth/totp.ts';
 import { schema } from '#lib/server/db/types.ts';
 import { createSession, destroyAllSessions, validateSession } from '#lib/server/auth/session.ts';
+import { alienAlbum, unlockAliens } from '#lib/server/services/aliens.ts';
+import { mazeFor } from '#lib/server/services/maze.ts';
+import {
+	MAZE_WORLDS,
+	MIN_CHANGED_FORKS,
+	buildMaze,
+	shortSides,
+	walk,
+	type Branch
+} from '#lib/domain/maze.ts';
+import { ALIENS } from '#lib/domain/aliens.ts';
+import type { AssignScenario, GameScenario } from '#lib/domain/scenarios.ts';
+import type { Feedback } from '#lib/domain/run/engine.ts';
 
 const SECRET = 'x'.repeat(40);
 
@@ -322,13 +335,13 @@ describe('race modes and trophies', () => {
 		return p;
 	}
 
-	it('awards a bronze trophy for a normal race', async () => {
+	it('awards a bronze trophy for a normal race, with the set name', async () => {
 		const { s, a } = await fixture();
 		const p = await drive(s, a.id, 'normal', Date.now());
 		expect(p.view.status).toBe('finished');
 		const list = await listTrophies(db, s);
 		expect(list).toHaveLength(1);
-		expect(list[0]).toMatchObject({ kind: 'bronze', mode: 'normal' });
+		expect(list[0]).toMatchObject({ kind: 'bronze', mode: 'normal', setName: '5er-Reihe' });
 	});
 
 	it('flawless: a mistake ends the run without a trophy, a clean run gets silver', async () => {
@@ -430,7 +443,7 @@ describe('race modes and trophies', () => {
 		expect(row.mistakes).toBe(2);
 
 		const detail = await trophyDetail(db, s, row.id);
-		expect(detail?.trophy).toMatchObject({ kind: 'bronze', mistakes: 2 });
+		expect(detail?.trophy).toMatchObject({ kind: 'bronze', setName: '5er-Reihe', mistakes: 2 });
 		expect(detail?.tasks.map((x) => x.text)).toEqual(['1 · 5 = 5', '2 · 5 = 10']);
 		expect(detail?.tasks[0].wrong).toEqual(['999', '999']);
 		expect(detail?.tasks[0].hint?.visual).toBeTruthy();
@@ -1386,5 +1399,331 @@ describe('quick assignment of several sets', () => {
 		const tom = assignments.filter((r) => r.studentId === b && r.setId === set2);
 		expect((mia[0].settings as { targetTime: number }).targetTime).toBe(10); // ceil(2000*1*2/1000)=4 → min 10
 		expect((tom[0].settings as { targetTime: number }).targetTime).toBe(30); // default: 12 s per task
+	});
+});
+
+describe('game scenarios', () => {
+	async function fixture(
+		input: { scenarios?: AssignScenario[]; modes?: RunMode[]; tasks?: number } = {}
+	) {
+		const t = await teacher();
+		const s = await createStudent(db, t, {
+			firstName: 'Mia',
+			username: 'mia',
+			password: 'sonne12'
+		});
+		const ids = await createTasks(
+			db,
+			t,
+			generateMultiplicationRow({ row: 5, from: 1, to: input.tasks ?? 2 }).map((d) => ({
+				content: d.content,
+				tags: d.tags,
+				origin: d.origin
+			}))
+		);
+		const setId = await createSet(db, t, { name: '5er-Reihe', taskIds: ids });
+		await assign(db, t, { setId, studentIds: [s], scenarios: input.scenarios, modes: input.modes });
+		return { t, s, setId };
+	}
+
+	const solve = (s: string, p: RunPayload, now: number, wrong = false) => {
+		const c = p.view.current!;
+		const value = wrong ? '999' : String(eval(exprText(p).replace('·', '*').replace('=', '')));
+		return act(db, kv, s, p.runId, { type: 'answer', key: c.key, value, ms: 500 }, now);
+	};
+
+	/** The fork the avatar waits at, or null. */
+	const fork = (p: RunPayload) => {
+		if (!p.maze || p.view.status !== 'running') return null;
+		const way = walk(buildMaze(p.maze.seed, p.maze.world, p.view.uniqueTasks), p.maze.choices, 0);
+		return way.openFork !== null && p.view.done >= way.stops.length ? way.openFork : null;
+	};
+
+	/** Plays a run to the end; in the labyrinth it always takes `branch`. */
+	async function play(
+		s: string,
+		assignmentId: string,
+		mode: RunMode,
+		scenario: GameScenario,
+		T: number,
+		branch: Branch = 0
+	) {
+		let p = await startOrResumeRun(db, kv, s, assignmentId, mode, T, { scenario });
+		let n = 0;
+		while (p.view.status === 'running') {
+			const f = fork(p);
+			p =
+				f === null
+					? await solve(s, p, T + 1000 * ++n)
+					: await act(db, kv, s, p.runId, { type: 'choose', fork: f, branch }, T + 1000 * ++n);
+		}
+		return p;
+	}
+
+	it('one assignment per game and one card per set and game', async () => {
+		const { s } = await fixture({ scenarios: ['race', 'rocket', 'maze', 'choice'] });
+		const active = await activeAssignmentsForChild(db, s);
+		expect(active.map((a) => a.scenario).sort()).toEqual(['choice', 'maze', 'race', 'rocket']);
+		const cards = groupRaces(active);
+		expect(cards).toHaveLength(4);
+		const maze = cards.find((c) => c.scenario === 'maze')!;
+		expect(maze.variants.map((v) => v.mode)).toEqual(['normal', 'flawless']);
+		const race = cards.find((c) => c.scenario === 'race')!;
+		expect(race.variants.map((v) => v.mode)).toEqual(['normal', 'flawless', 'record']);
+		const choice = cards.find((c) => c.scenario === 'choice')!;
+		expect(choice.variants).toEqual([]);
+		expect(choice.games.map((g) => g.scenario)).toEqual(['race', 'rocket', 'maze']);
+		expect(choice.games[2].variants.map((v) => v.mode)).toEqual(['normal', 'flawless']);
+		expect(choice.games[1].variants.every((v) => v.scenario === 'rocket')).toBe(true);
+	});
+
+	it('the labyrinth only has "Normal" and "Fehlerfrei"', async () => {
+		const { t, s, setId } = await fixture({ scenarios: ['maze'] });
+		await expect(
+			assign(db, t, {
+				setId,
+				studentIds: [s],
+				scenarios: ['maze'],
+				modes: ['time'],
+				settings: { targetTime: 60 }
+			})
+		).rejects.toBeInstanceOf(ValidationError);
+		const [a] = await activeAssignmentsForChild(db, s);
+		expect(a.modes).toEqual(['normal', 'flawless']);
+		await expect(startOrResumeRun(db, kv, s, a.id, 'record', Date.now())).rejects.toBeInstanceOf(
+			ValidationError
+		);
+		await expect(
+			updateAssignment(db, t, a.id, { modes: ['time'], settings: { targetTime: 60 } })
+		).rejects.toBeInstanceOf(ValidationError);
+	});
+
+	it('"Kind wählt das Spiel": the game is chosen when starting and stored with the run', async () => {
+		const { s } = await fixture({ scenarios: ['choice'] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		await expect(startOrResumeRun(db, kv, s, a.id, 'normal', Date.now())).rejects.toBeInstanceOf(
+			ValidationError
+		);
+		const p = await play(s, a.id, 'normal', 'rocket', Date.now());
+		expect(p.scenario).toBe('rocket');
+		expect(p.view.status).toBe('finished');
+		const [row] = await db.select().from(schema.run).where(eq(schema.run.id, p.runId));
+		expect(row.scenario).toBe('rocket');
+		const [card] = groupRaces(await activeAssignmentsForChild(db, s));
+		const stars = (g: GameScenario) =>
+			card.games.find((x) => x.scenario === g)!.variants.find((v) => v.mode === 'normal')!.stars;
+		expect(stars('rocket')).toBe(3);
+		expect(stars('race')).toBe(0);
+	});
+
+	it('an assigned game cannot be played as another game', async () => {
+		const { s } = await fixture({ scenarios: ['rocket'] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		await expect(
+			startOrResumeRun(db, kv, s, a.id, 'normal', Date.now(), { scenario: 'race' })
+		).rejects.toBeInstanceOf(ValidationError);
+	});
+
+	it('the best time counts per game', async () => {
+		const { s } = await fixture({ scenarios: ['race', 'rocket'] });
+		const active = await activeAssignmentsForChild(db, s);
+		const race = active.find((a) => a.scenario === 'race')!;
+		const rocket = active.find((a) => a.scenario === 'rocket')!;
+		const T = Date.now();
+		await play(s, race.id, 'flawless', 'race', T);
+		const after = await activeAssignmentsForChild(db, s);
+		expect(after.find((a) => a.scenario === 'race')!.best).not.toBeNull();
+		expect(after.find((a) => a.scenario === 'rocket')!.best).toBeNull();
+		await expect(
+			startOrResumeRun(db, kv, s, rocket.id, 'record', T + 100_000)
+		).rejects.toBeInstanceOf(ValidationError);
+	});
+
+	it('rocket: a photo for every launch, at most one new species per set', async () => {
+		const { s, setId } = await fixture({ scenarios: ['rocket'] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		const T = Date.now();
+		const first = await play(s, a.id, 'normal', 'rocket', T);
+		expect(first.award).toMatchObject({ kind: 'bronze', meta: { isNew: true } });
+		expect(first.award!.meta.species).toMatch(/^a\d\d$/);
+		const second = await play(s, a.id, 'flawless', 'rocket', T + 100_000);
+		expect(second.award).toMatchObject({ kind: 'silver', meta: { isNew: false } });
+		const third = await play(s, a.id, 'record', 'rocket', T + 200_000);
+		expect(third.award?.kind).toBe('record');
+		const list = await listTrophies(db, s);
+		expect(list.map((x) => [x.scenario, x.setId])).toEqual([
+			['rocket', setId],
+			['rocket', setId],
+			['rocket', setId]
+		]);
+		expect(await alienAlbum(db, s)).toMatchObject({ available: 20, seen: 1, max: 30 });
+	});
+
+	it('rocket: when the cloud comes first there is no launch and no photo', async () => {
+		const { t, s } = await fixture({ scenarios: ['rocket'] });
+		const [a0] = await activeAssignmentsForChild(db, s);
+		await updateAssignment(db, t, a0.id, {
+			modes: ['normal', 'time'],
+			settings: { targetTime: 30 }
+		});
+		const [a] = await activeAssignmentsForChild(db, s);
+		const T = Date.now();
+		const p = await startOrResumeRun(db, kv, s, a.id, 'time', T);
+		const late = await act(db, kv, s, p.runId, { type: 'tick' }, T + 31_000);
+		expect(late.view.status).toBe('timeUp');
+		expect(late.award).toBeNull();
+		expect(await listTrophies(db, s)).toHaveLength(0);
+	});
+
+	it('the teacher unlocks 10 more species only when all are found', async () => {
+		const { t, s } = await fixture({ scenarios: ['rocket'] });
+		await expect(unlockAliens(db, t, s)).rejects.toBeInstanceOf(ValidationError);
+		const T = Date.now();
+		await db.insert(schema.trophy).values(
+			ALIENS.slice(0, 20).map((x, i) => ({
+				studentId: s,
+				kind: 'bronze' as const,
+				mode: 'normal' as const,
+				scenario: 'rocket' as const,
+				setName: 'Erfunden',
+				meta: { species: x.id, pose: 'wave', isNew: true },
+				earnedAt: new Date(T + i)
+			}))
+		);
+		await unlockAliens(db, t, s);
+		expect(await alienAlbum(db, s)).toMatchObject({ available: 30, seen: 20 });
+		await expect(unlockAliens(db, t, s)).rejects.toBeInstanceOf(ValidationError);
+	});
+
+	it('labyrinth: ways, extra tasks, repeats and the same labyrinth for the set', async () => {
+		const { t, s } = await fixture({ scenarios: ['maze'], tasks: 3 });
+		const [a] = await activeAssignmentsForChild(db, s);
+		const T = Date.now();
+		let p: RunPayload & { feedback?: Feedback } = await startOrResumeRun(
+			db,
+			kv,
+			s,
+			a.id,
+			'normal',
+			T
+		);
+		expect(p.maze).toMatchObject({ world: 0, choices: [] });
+		const layout = buildMaze(p.maze!.seed, p.maze!.world, p.view.uniqueTasks);
+		const long = (f: number): Branch => (layout.forks[f].short === 0 ? 1 : 0);
+		let n = 0;
+		while (fork(p) === null) p = await solve(s, p, T + 1000 * ++n);
+		expect(fork(p)).toBe(0);
+		// no task before the way is chosen
+		const ignored = await solve(s, p, T + 1000 * ++n);
+		expect(ignored.feedback.outcome).toBe('ignored');
+		expect(ignored.view.done).toBe(p.view.done);
+		// the longer way: one task more
+		p = await act(db, kv, s, p.runId, { type: 'choose', fork: 0, branch: long(0) }, T + 1000 * ++n);
+		expect(p.feedback!.outcome).toBe('chosen');
+		expect(p.view).toMatchObject({ bonus: 1, total: 4 });
+		// choosing again at the same fork does nothing
+		const again = await act(
+			db,
+			kv,
+			s,
+			p.runId,
+			{ type: 'choose', fork: 0, branch: 0 },
+			T + 1000 * ++n
+		);
+		expect(again.view.bonus).toBe(1);
+		expect(again.maze!.choices).toEqual([long(0)]);
+		// a mistake: the task comes again (one obstacle in front of the exit)
+		p = await solve(s, again, T + 1000 * ++n, true);
+		expect(p.feedback!.outcome).toBe('wrong');
+		p = await solve(s, p, T + 1000 * ++n);
+		expect(p.view.total).toBe(5);
+		// from here on always the short way: no more extra tasks
+		while (p.view.status === 'running') {
+			const f = fork(p);
+			p =
+				f === null
+					? await solve(s, p, T + 1000 * ++n)
+					: await act(
+							db,
+							kv,
+							s,
+							p.runId,
+							{ type: 'choose', fork: f, branch: layout.forks[f].short },
+							T + 1000 * ++n
+						);
+		}
+		expect(p.view).toMatchObject({ status: 'finished', done: 5 });
+		expect(p.award).toMatchObject({
+			kind: 'bronze',
+			meta: { seed: layout.seed, world: 0, n: 3 }
+		});
+		expect(p.award!.meta.choices).toHaveLength(3);
+
+		// the same labyrinth again, also in another mode
+		const next = await startOrResumeRun(db, kv, s, a.id, 'flawless', T + 500_000);
+		expect(next.maze).toMatchObject({ seed: layout.seed, world: 0, choices: [] });
+
+		// a new set gets a new labyrinth in the next world
+		const ids2 = await createTasks(
+			db,
+			t,
+			generateMultiplicationRow({ row: 2, from: 1, to: 2 }).map((d) => ({
+				content: d.content,
+				tags: d.tags,
+				origin: d.origin
+			}))
+		);
+		const set2 = await createSet(db, t, { name: '2er-Reihe', taskIds: ids2 });
+		await assign(db, t, { setId: set2, studentIds: [s], scenarios: ['maze'] });
+		const b = (await activeAssignmentsForChild(db, s)).find((x) => x.setId === set2)!;
+		const other = await startOrResumeRun(db, kv, s, b.id, 'normal', T + 600_000);
+		expect(other.maze!.world).toBe(1);
+	});
+
+	it('labyrinth: when a world comes again, the short way changes at two forks or more', async () => {
+		const { t, s } = await fixture({ scenarios: ['maze'] });
+		const sets: string[] = [];
+		for (let i = 0; i <= MAZE_WORLDS.length; i++) {
+			const ids = await createTasks(
+				db,
+				t,
+				generateMultiplicationRow({ row: 3, from: 1, to: 2 }).map((d) => ({
+					content: d.content,
+					tags: d.tags,
+					origin: d.origin
+				}))
+			);
+			sets.push(await createSet(db, t, { name: `Set ${i}`, taskIds: ids }));
+		}
+		const mazes: { seed: number; world: number }[] = [];
+		for (const setId of sets) mazes.push(await mazeFor(db, s, setId));
+		expect(mazes.map((m) => m.world)).toEqual([0, 1, 2, 3, 4, 0]);
+		const before = shortSides(mazes[0].seed);
+		const changed = shortSides(mazes[5].seed).filter((b, k) => b !== before[k]).length;
+		expect(changed).toBeGreaterThanOrEqual(MIN_CHANGED_FORKS);
+		// the same set keeps its labyrinth
+		expect(await mazeFor(db, s, sets[0])).toEqual(mazes[0]);
+	});
+
+	it('labyrinth "Fehlerfrei": a mistake ends the run (wall)', async () => {
+		const { s } = await fixture({ scenarios: ['maze'] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		const T = Date.now();
+		let p = await startOrResumeRun(db, kv, s, a.id, 'flawless', T);
+		if (fork(p) !== null)
+			p = await act(db, kv, s, p.runId, { type: 'choose', fork: fork(p)!, branch: 0 }, T + 1);
+		p = await solve(s, p, T + 2000, true);
+		expect(p.view.status).toBe('failed');
+		expect(await listTrophies(db, s)).toHaveLength(0);
+	});
+
+	it('resetting the progress also ends running rocket and labyrinth runs', async () => {
+		const { t, s, setId } = await fixture({ scenarios: ['rocket'] });
+		const [a] = await activeAssignmentsForChild(db, s);
+		const T = Date.now();
+		await startOrResumeRun(db, kv, s, a.id, 'normal', T);
+		expect(await findResumable(kv, s, a.id, 'normal', T + 1000, 'rocket')).not.toBeNull();
+		await resetProgress(db, kv, t, s, setId, new Date(T + 2000));
+		expect(await findResumable(kv, s, a.id, 'normal', T + 3000, 'rocket')).toBeNull();
 	});
 });
