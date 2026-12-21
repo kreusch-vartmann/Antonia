@@ -1,7 +1,29 @@
 # Antonia – Arbeitsplan „Spielszenarien“ (Raketenstart und Labyrinth)
 
-> **Stand: geplant, noch nicht umgesetzt.** Grundlage: Konzept der Projektleitung (PDF),
-> Bewertung `docs/Bewertung-Spielszenarien.docx` und die Antworten der Projektleitung darauf.
+> **Stand: umgesetzt** (Stand: 21.12.2026). Die E2E-Tests und die manuellen Prüfungen im Browser
+> aus den Abnahmen stehen noch aus, siehe Abweichungen. Grundlage: Konzept der Projektleitung
+> (PDF), Bewertung `docs/Bewertung-Spielszenarien.docx` und die Antworten der Projektleitung darauf.
+>
+> **Abweichungen bei der Umsetzung:**
+>
+> - **Migration (2.2):** zwei Dateien statt einer: `drizzle/0008_familiar_lady_ursula.sql` (neue
+>   Spalten) und `drizzle/0009_student_maze.sql` (Tabelle `student_maze` und das `UPDATE` für die
+>   bestehenden Pokale). Inhalt wie geplant.
+> - **Commit-Nachrichten:** Die Commits bis einschließlich Phase 4 tragen teils abweichende
+>   Nachrichten („Phase 2: …“, „Phase 3.1: …“, „Phase 3.4: …“, „Phase 4: …“).
+> - **Schritt 2.3:** `setId` und `meta` in `trophies.ts` wurden erst mit dem Abschluss von Phase 3
+>   ergänzt. In `src/routes/ueben/vitrine/[id]/+page.svelte` behält die Bezeichnung eines Preises
+>   die Form mit `TROPHY_LABEL` (gleiche Texte wie `awardLabel`).
+> - **Schritt 3.6 (Testcode):** drei reine Typkorrekturen ohne Verhaltensänderung, sonst meldet
+>   `svelte-check` Fehler: `scenario: 'rocket' as const`; `let p: RunPayload & { feedback?: Feedback }`
+>   und `p.feedback!` (zwei Stellen).
+> - **Zwischenstand von Schritt 3.4:** Pokale, die mit dem ersten, abweichenden Stand von Schritt 3.4
+>   entstanden (Commits `1b72177` bis `1d0d690`), haben keinen Set-Namen (`set_name` ist leer).
+>   Zwei alte Tests waren dort verändert und sind wieder im ursprünglichen Zustand. Der Fehler
+>   wurde mit dem Commit „Games: assignments per game, …“ behoben.
+> - **Noch nicht ausgeführt:** `npm run test:e2e` (in der Umgebung der Umsetzung gibt es kein
+>   PostgreSQL und kein Redis) und die manuellen Prüfungen im Browser aus den Abnahmen der
+>   Phasen 4 bis 8. Die Schlussprüfung unten ist deshalb noch nicht abgehakt.
 
 Dieser Plan ist so geschrieben, dass er **Schritt für Schritt von oben nach unten** abgearbeitet
 werden kann, auch von einem kleineren Modell. Jeder Schritt nennt Dateien, Änderungen, Tests und

@@ -18,26 +18,27 @@ Code von ANTON übernommen.
 
 ## 1. Entscheidungen
 
-| Thema              | Entscheidung                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Fach / Stufe       | Mathe, Grundschule (Datenmodell bereitet weitere Fächer vor)                                                                    |
-| Nutzer             | zunächst eine Lehrkraft, mehrere Kinder; Mandantenfähigkeit vorbereitet (`teacher_id` überall)                                  |
-| Geräte             | PCs, Tablets (überwiegend iPads), ggf. Smartphones → responsive, touch-first, Safari/iPadOS als Hauptziel                       |
-| Kinder-Login       | Benutzername + Passwort, von der Lehrkraft angelegt/zurückgesetzt; keine E-Mail                                                 |
-| Lehrkraft-Login    | Benutzername/E-Mail + Passwort, **2FA (TOTP) optional**                                                                         |
-| Personendaten      | Vorname, Nachname optional, Anzeigename; Kinderansicht zeigt nur Anzeigenamen                                                   |
-| Hosting            | Hostinger VPS (EU), Coolify, eigene HTTPS-Subdomain                                                                             |
-| Container          | App, PostgreSQL, Redis – jeweils eigener Container/eigene Coolify-Ressource                                                     |
-| PWA / Offline      | vorerst nein; Offline später                                                                                                    |
-| Vorlesen           | Web Speech API des Browsers (de-DE)                                                                                             |
-| Rennen – Fehler    | **Standard: Boxenstopp** (Auto bleibt stehen, Hilfe); optional „Zurückfallen“ (nie hinter Start)                                |
-| Rennen – Optik     | Draufsicht (von oben); Kind wählt sein Auto                                                                                     |
-| Belohnung          | Sterne (0–3) + eigene Bestleistung; keine Münzen, Shops, Ranglisten                                                             |
-| Aufgabenerstellung | Set-Assistent (Rechenart, Zahlenraum, …) oder selbst festlegen; kein sichtbarer Aufgabenpool, Aufgaben leben im Set             |
-| Einstellungen      | pro Aufgabe, Set, Kind und Zuweisung (siehe Vererbung)                                                                          |
-| Rollen             | Admin (verwaltet Konten) und Lehrkräfte; Kinder gehören der anlegenden Lehrkraft und lassen sich teilen                         |
-| Kinder-Passwörter  | zusätzlich mit `APP_SECRET` verschlüsselt gespeichert, für die Besitzer:in dauerhaft sichtbar; QR-Code = Adresse + Benutzername |
-| Rennstart          | Startbildschirm mit „Los!“ und Countdown; Uhr, Ton und Vorlesen starten erst nach dem Tipp                                      |
+| Thema              | Entscheidung                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Fach / Stufe       | Mathe, Grundschule (Datenmodell bereitet weitere Fächer vor)                                                                        |
+| Nutzer             | zunächst eine Lehrkraft, mehrere Kinder; Mandantenfähigkeit vorbereitet (`teacher_id` überall)                                      |
+| Geräte             | PCs, Tablets (überwiegend iPads), ggf. Smartphones → responsive, touch-first, Safari/iPadOS als Hauptziel                           |
+| Kinder-Login       | Benutzername + Passwort, von der Lehrkraft angelegt/zurückgesetzt; keine E-Mail                                                     |
+| Lehrkraft-Login    | Benutzername/E-Mail + Passwort, **2FA (TOTP) optional**                                                                             |
+| Personendaten      | Vorname, Nachname optional, Anzeigename; Kinderansicht zeigt nur Anzeigenamen                                                       |
+| Hosting            | Hostinger VPS (EU), Coolify, eigene HTTPS-Subdomain                                                                                 |
+| Container          | App, PostgreSQL, Redis – jeweils eigener Container/eigene Coolify-Ressource                                                         |
+| PWA / Offline      | vorerst nein; Offline später                                                                                                        |
+| Vorlesen           | Web Speech API des Browsers (de-DE)                                                                                                 |
+| Rennen – Fehler    | **Standard: Boxenstopp** (Auto bleibt stehen, Hilfe); optional „Zurückfallen“ (nie hinter Start)                                    |
+| Rennen – Optik     | Draufsicht (von oben); Kind wählt sein Auto                                                                                         |
+| Belohnung          | Sterne (0–3) + eigene Bestleistung; keine Münzen, Shops, Ranglisten                                                                 |
+| Aufgabenerstellung | Set-Assistent (Rechenart, Zahlenraum, …) oder selbst festlegen; kein sichtbarer Aufgabenpool, Aufgaben leben im Set                 |
+| Einstellungen      | pro Aufgabe, Set, Kind und Zuweisung (siehe Vererbung)                                                                              |
+| Rollen             | Admin (verwaltet Konten) und Lehrkräfte; Kinder gehören der anlegenden Lehrkraft und lassen sich teilen                             |
+| Kinder-Passwörter  | zusätzlich mit `APP_SECRET` verschlüsselt gespeichert, für die Besitzer:in dauerhaft sichtbar; QR-Code = Adresse + Benutzername     |
+| Rennstart          | Startbildschirm mit „Los!“ und Countdown; Uhr, Ton und Vorlesen starten erst nach dem Tipp                                          |
+| Spiele             | Spiel pro Zuweisung (Rennen, Rakete, Labyrinth, Kind wählt); Bestzeit pro Spiel; Preise: Pokal, Foto mit Rahmen, Urkunde mit Siegel |
 
 ### Vererbung von Einstellungen
 
@@ -217,6 +218,20 @@ Umsetzungsnotizen Überarbeitung Nov. 2026 (siehe `docs/PLAN-2026-11.md`):
 - **Set-Assistent:** `domain/wizard.ts` erzeugt Aufgabenentwürfe, `SetWizard.svelte` ist die
   Oberfläche. Sets werden nach `domain/numberRange.ts` (Zahlenraum, Übergang) sortiert.
 
+Umsetzungsnotizen Spielszenarien (siehe `docs/PLAN-2027-01-spielszenarien.md`):
+
+- `assignment.scenario` / `run.scenario`: Das Spiel wird je Zuweisung festgelegt (`race`,
+  `rocket`, `maze`, `choice`); jeder Lauf speichert das gespielte Spiel in `run.scenario`.
+- `trophy.meta`: Zusatzdaten des Preises (Außerirdischer und Pose auf dem Foto, Labyrinth und
+  gewählte Wege auf der Urkunde).
+- `student_maze`: Startwert (Seed) und Welt des Labyrinths, pro Kind und Set gespeichert.
+- `student.alien_species`: Zahl der Arten, die das Kind im Raketenstart finden kann.
+- Engine: `addBonus` (längere Wege im Labyrinth fügen Aufgaben hinzu) und `restartTaskClock`
+  (die Zeit einer Aufgabe beginnt erst, wenn sie sichtbar ist).
+- Aktion `choose`: Das Kind wählt an einer Abzweigung den Weg.
+- Redis-Schlüssel der Rennen (`activerun:<Zuweisung>:<Bearbeitungsart>`) sind unverändert,
+  laufende Rennen laufen nach dem Update weiter.
+
 ### M0 – Fundament
 
 - Projektgerüst (SvelteKit, TS, Drizzle, Redis-Client, Lint/Format/Tests)
@@ -243,6 +258,6 @@ Umsetzungsnotizen Überarbeitung Nov. 2026 (siehe `docs/PLAN-2026-11.md`):
 ### Später
 
 - weitere Aufgabenformate (Zahlenstrahl, Punktefeld/Hunderterfeld, Zuordnen, …)
-- weitere Szenarien
+- weitere Szenarien (Registry in `domain/scenarios.ts`, Spielfläche als eigene Komponente)
 - Offline-Fähigkeit, ggf. PWA
 - ggf. weitere Lehrkräfte/Fächer

@@ -145,6 +145,11 @@ Der Container läuft als Nicht-root-Benutzer.
     der Median **pro mit Haken bestätigter Eingabe**), **Zuweisungen** je Kind/Gruppe (neueste
     oben, je Rennart Anzahl und beste Sterne, Klick auf Sterne zeigt alle Durchgänge),
     Detail je Rennen, CSV-Export, Druckansicht (als PDF speicherbar).
+12. **Spiele:** Beim Zuweisen wählt die Lehrkraft ein oder mehrere Spiele (Autorennen,
+    Raketenstart, Labyrinth) oder „Kind wählt das Spiel“. Pro Set und Spiel bekommt das Kind eine
+    eigene Karte. Im Labyrinth gibt es nur „Normal“ und „Fehlerfrei“. Beim Raketenstart sammelt das
+    Kind Fotos von Außerirdischen (20 Arten); hat es alle entdeckt, lassen sich auf der Kind-Seite
+    10 weitere freischalten.
 
 ### Rollen
 
