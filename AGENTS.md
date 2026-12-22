@@ -7,3 +7,17 @@
 - **Eskalationsregel bei CI-Fehlern:** Maximal 2 automatische Reparaturversuche im aktuellen Executor-Modell. Schlägt der Test danach weiterhin fehl, nicht endlos weiterprobieren, sondern sauber zusammenfassen und zur Eskalation melden.
 - **Staging-Tests & Login:** Du darfst https://dev.antonia.kreuschvartmann.de für Browser-Tests nutzen und dort mit den lokalen Zugangsdaten aus .env.test Testschüler anlegen und testen. Committe .env.test niemals in Git.
 - **Autonomer Push-Flow:** Änderungen nach Abschluss der lokalen Prüfung selbstständig committen und auf dev pushen (git push origin dev).
+
+## Staging & Browser-Verification (Antonia Dev)
+- Zielumgebung: Staging-URL aus ENV lesen (kein Hardcoding von Credentials).
+- Nach jedem `git push` auf den Dev-Branch:
+  1. Nicht sofort Browser-Tests starten. Auf den Auto-Deploy über Coolify warten (Commit-SHA / Build-Status prüfen, bis der neue Release aktiv ist).
+  2. Erst wenn der Deploy abgeschlossen ist, Browser-Tests gegen die Staging-URL ausführen (Rollen: Admin und Schüler aus ENV).
+  3. Bei fehlgeschlagenem Deploy oder unklarem Stand abbrechen und den Deploy-Status melden, statt alte UI-Ergebnisse als Erfolg zu werten.
+
+## Browser-Isolation & Testing
+- Browser-Tests NIEMALS gegen das normale Benutzerprofil des Rechners ausführen.
+- Immer ein isoliertes Profil / einen frischen, temporären Browser-Kontext (oder dediziertes Test-Profil ohne Extensions/Sync) verwenden.
+- Keine Mitnahme von Cookies, Passwörtern, Autofill-Daten oder aktiven Sessions aus anderen Tabs/Apps.
+- Admin- und Schüler-Tests in getrennten Sessions/Kontexten ausführen; nach Abschluss Session verwerfen bzw. abmelden.
+- Zugangsdaten ausschließlich aus der ENV lesen und niemals in Logs, Screenshots oder Repo-Dateien schreiben.
